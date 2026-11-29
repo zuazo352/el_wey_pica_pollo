@@ -2141,6 +2141,40 @@
                 </div>
             </div>
 
+            <!-- Filtros detallados para Caja Z similares al módulo de Reportes -->
+            <div class="rep-filter-bar" style="margin-bottom:12px;">
+                <div class="rep-date-group">
+                    <div class="rep-date-fld">
+                        <label>📅 Fecha Caja</label>
+                        <input type="date" id="caja-date-filter">
+                    </div>
+                    <div class="rep-date-fld">
+                        <label>🏪 Almacén</label>
+                        <select id="caja-wh-filter">
+                            <option value="1">Almacén Matriz</option>
+                            <option value="2">Almacén Sucursal</option>
+                        </select>
+                    </div>
+                    <div class="rep-date-fld">
+                        <label>☀️ Turno</label>
+                        <select id="caja-shift-filter">
+                            <option value="1">Turno 1 (Mañana)</option>
+                            <option value="2">Turno 2 (Tarde)</option>
+                        </select>
+                    </div>
+                    <div class="rep-date-fld">
+                        <label>👤 Usuario / Cajero</label>
+                        <select id="caja-user-filter">
+                            <option value="all">Todos los Usuarios</option>
+                        </select>
+                    </div>
+                    <button type="button" class="btn-primary-green" style="height:38px;" data-action="caja-apply">🔍 Filtrar Caja</button>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    <button type="button" class="filter-pill active" data-action="caja-preset-today">Hoy</button>
+                </div>
+            </div>
+
             <div class="stat-grid">
                 <div class="stat-card">
                     <div class="stat-lbl">Fondo Inicial</div>
@@ -3212,6 +3246,7 @@
 
     const CLIENT_ID = localStorage.getItem('ew_client_id') || ('client_' + Math.random().toString(36).substr(2, 9));
     localStorage.setItem('ew_client_id', CLIENT_ID);
+    window.__EW_CLIENT_ID = CLIENT_ID;
 
     let fbDb = null;
     let fbDocRef = null;
@@ -3223,15 +3258,16 @@
         window.__fbConnected = !!connected;
         const badge = document.getElementById('badge-net-status');
         if (!badge) return;
+        const pendingSync = localStorage.getItem('ew_pending_offline_sync') === '1';
         if (connected && navigator.onLine) {
             badge.className = 'pill-badge pill-online';
-            badge.textContent = '🟢 Firebase Sincronizado';
+            badge.textContent = pendingSync ? '🟡 Sincronizando Offline...' : '🟢 Firebase Sincronizado';
         } else if (navigator.onLine) {
             badge.className = 'pill-badge pill-offline';
             badge.textContent = '🟡 Conectando Firebase...';
         } else {
             badge.className = 'pill-badge pill-offline';
-            badge.textContent = '🟠 Offline Local';
+            badge.textContent = '🟠 Offline Local (Pendiente)';
         }
     }
 
@@ -3255,6 +3291,30 @@
         runApply();
     }
 
+    async function reconcileOfflineAndRemote(remoteData) {
+        const hasPendingOffline = localStorage.getItem('ew_pending_offline_sync') === '1';
+        if (hasPendingOffline) {
+            // Si este dispositivo trabajó sin internet, fusionar primero los datos remotos con los locales sin perder ventas offline
+            if (remoteData && remoteData.snapshot && typeof window.__mergeFirebaseSnapshot === 'function') {
+                isApplyingRemote = true;
+                try {
+                    window.__mergeFirebaseSnapshot(remoteData.snapshot);
+                } finally {
+                    isApplyingRemote = false;
+                }
+            }
+            localStorage.removeItem('ew_pending_offline_sync');
+            await window.__pushFirebaseSnapshot(true);
+            if (typeof window.__notifyToast === 'function') {
+                window.__notifyToast('☁️ Ventas offline fusionadas y subidas a la nube');
+            }
+        } else if (remoteData && remoteData.snapshot) {
+            applyRemotePayloadWhenReady(remoteData, false);
+        } else if (typeof window.__pushFirebaseSnapshot === 'function') {
+            await window.__pushFirebaseSnapshot(true);
+        }
+    }
+
     async function connectFirebaseAuto() {
         try {
             if (!fbDb) {
@@ -3263,21 +3323,21 @@
                 fbDocRef = doc(fbDb, 'el_wey_pica_pollo_pos', 'estado_principal');
             }
 
-            // Lectura inicial inmediata al abrir la página para garantizar sincronización en cualquier dispositivo
             const initialSnap = await getDoc(fbDocRef);
             updateFirebaseStatusBadge(true);
-            if (initialSnap.exists()) {
-                applyRemotePayloadWhenReady(initialSnap.data(), false);
-            } else if (typeof window.__pushFirebaseSnapshot === 'function') {
-                await window.__pushFirebaseSnapshot(true);
-            }
+            await reconcileOfflineAndRemote(initialSnap.exists() ? initialSnap.data() : null);
 
             if (unsubscribeSnap) {
                 try { unsubscribeSnap(); } catch (e) {}
             }
 
-            unsubscribeSnap = onSnapshot(fbDocRef, { includeMetadataChanges: false }, function(snap) {
+            unsubscribeSnap = onSnapshot(fbDocRef, { includeMetadataChanges: false }, async function(snap) {
                 updateFirebaseStatusBadge(true);
+                const hasPendingOffline = localStorage.getItem('ew_pending_offline_sync') === '1';
+                if (hasPendingOffline) {
+                    await reconcileOfflineAndRemote(snap.exists() ? snap.data() : null);
+                    return;
+                }
                 if (snap.exists()) {
                     applyRemotePayloadWhenReady(snap.data(), false);
                 } else {
@@ -3297,9 +3357,17 @@
 
     window.__pushFirebaseSnapshot = async function(silent) {
         if (isApplyingRemote) return;
+        if (!navigator.onLine) {
+            localStorage.setItem('ew_pending_offline_sync', '1');
+            updateFirebaseStatusBadge(false);
+            return;
+        }
         if (!fbDocRef) {
             await connectFirebaseAuto();
-            if (!fbDocRef) return;
+            if (!fbDocRef) {
+                localStorage.setItem('ew_pending_offline_sync', '1');
+                return;
+            }
         }
         if (typeof window.__getFirebaseSnapshot !== 'function') return;
         try {
@@ -3308,15 +3376,17 @@
                 updatedAtMs: Date.now(),
                 snapshot: window.__getFirebaseSnapshot()
             });
+            localStorage.removeItem('ew_pending_offline_sync');
             updateFirebaseStatusBadge(true);
             if (!silent && typeof window.__notifyToast === 'function') {
                 window.__notifyToast('🔥 Sincronizado con Firebase');
             }
         } catch (err) {
             console.error('Error guardando en Firebase:', err);
+            localStorage.setItem('ew_pending_offline_sync', '1');
             updateFirebaseStatusBadge(false);
             if (!silent && typeof window.__notifyToast === 'function') {
-                window.__notifyToast('⚠️ Error al subir a Firebase, reintentando...');
+                window.__notifyToast('⚠️ Sin internet: guardado localmente para sincronizar al volver la luz');
             }
         }
     };
@@ -3330,9 +3400,13 @@
             const snap = await getDoc(fbDocRef);
             updateFirebaseStatusBadge(true);
             if (snap.exists()) {
-                applyRemotePayloadWhenReady(snap.data(), true);
+                if (localStorage.getItem('ew_pending_offline_sync') === '1') {
+                    await reconcileOfflineAndRemote(snap.data());
+                } else {
+                    applyRemotePayloadWhenReady(snap.data(), true);
+                }
                 if (!silent && typeof window.__notifyToast === 'function') {
-                    window.__notifyToast('🔥 Datos descargados desde Firebase');
+                    window.__notifyToast('🔥 Datos sincronizados desde Firebase');
                 }
             } else if (!silent && typeof window.__notifyToast === 'function') {
                 window.__notifyToast('ℹ️ Aún no hay datos guardados en Firebase');
@@ -3345,14 +3419,27 @@
         }
     };
 
+    window.__fetchRemoteSnapshotDirect = async function() {
+        if (!navigator.onLine) return null;
+        try {
+            if (!fbDocRef) {
+                await connectFirebaseAuto();
+            }
+            if (!fbDocRef) return null;
+            const snap = await getDoc(fbDocRef);
+            updateFirebaseStatusBadge(true);
+            return snap.exists() ? snap.data() : null;
+        } catch (err) {
+            return null;
+        }
+    };
+
     window.__reconnectFirebase = connectFirebaseAuto;
 
     connectFirebaseAuto();
 
     window.addEventListener('online', function() {
-        connectFirebaseAuto().then(function() {
-            window.__pushFirebaseSnapshot(true);
-        });
+        connectFirebaseAuto();
     });
     window.addEventListener('offline', function() {
         updateFirebaseStatusBadge(false);
@@ -3513,6 +3600,9 @@
             }
         } catch (e2) {}
         if (!skipCloud) {
+            if (!navigator.onLine) {
+                try { localStorage.setItem('ew_pending_offline_sync', '1'); } catch (e4) {}
+            }
             if (typeof window.__pushFirebaseSnapshot === 'function') {
                 window.__pushFirebaseSnapshot(true);
             }
@@ -3588,6 +3678,8 @@
     var conducesHistory = loadData('ew_conduces_v1', []);
     var drawerOpenLogs = loadData('ew_drawer_logs_v1', []);
     var shiftsState = loadData('ew_shifts', { 1: { fund: 0, run: 1 }, 2: { fund: 0, run: 1 } });
+    var activeUserSessions = loadData('ew_active_sessions_v1', {});
+    var currentSessionToken = '';
 
     var ordSeq = loadData('ew_order_counter', salesHistory.length + 1);
     var advSeq = loadData('ew_adv_counter', salaryAdvances.length + 1);
@@ -3650,25 +3742,79 @@
         return y + '-' + m + '-' + day;
     }
 
-    function parseSaleISODate(sale) {
-        if (!sale) return '';
-        if (sale.isoDate && /^\d{4}-\d{2}-\d{2}$/.test(sale.isoDate)) return sale.isoDate;
-        if (sale.id && String(sale.id).indexOf('SL-') === 0) {
-            var ts = Number(String(sale.id).replace('SL-', ''));
+    function getBusinessDateObj(dateObj) {
+        var d = new Date(dateObj || new Date());
+        var h = d.getHours();
+        var m = d.getMinutes();
+        // Jornada comercial: comienza a las 4:01 AM y termina a las 4:00 AM del día siguiente.
+        // Todo lo registrado desde las 00:00 hasta las 04:00 AM (inclusive) pertenece a la jornada del día anterior.
+        if (h < 4 || (h === 4 && m === 0)) {
+            d.setDate(d.getDate() - 1);
+        }
+        return d;
+    }
+
+    function getBusinessDateISO(dateObj) {
+        return toISODateLocal(getBusinessDateObj(dateObj));
+    }
+
+    function getBusinessDateStr(dateObj) {
+        return getBusinessDateObj(dateObj).toLocaleDateString('es-DO');
+    }
+
+    function parseTimeParts(timeStr) {
+        if (!timeStr) return null;
+        var s = String(timeStr).trim().toLowerCase();
+        var isPM = s.indexOf('p') !== -1;
+        var isAM = s.indexOf('a') !== -1;
+        var nums = s.replace(/[^0-9:]/g, '').split(':');
+        if (nums.length < 2) return null;
+        var hh = parseInt(nums[0], 10);
+        var mm = parseInt(nums[1], 10);
+        if (isNaN(hh) || isNaN(mm)) return null;
+        if (isPM && hh < 12) hh += 12;
+        if (isAM && hh === 12) hh = 0;
+        return { h: hh, m: mm };
+    }
+
+    function parseRecordBusinessISODate(rec) {
+        if (!rec) return '';
+        // 1. Si tiene ID con timestamp numérico (SL-..., DRW-..., PUR-..., ADV-..., EVT-...)
+        var idStr = String(rec.id || '');
+        var dashIdx = idStr.indexOf('-');
+        if (dashIdx !== -1) {
+            var ts = Number(idStr.slice(dashIdx + 1));
             if (!isNaN(ts) && ts > 1000000000000) {
-                return toISODateLocal(new Date(ts));
+                return getBusinessDateISO(new Date(ts));
             }
         }
-        if (sale.date) {
-            var parts = String(sale.date).split('/');
+        // 2. Si tiene date (DD/MM/YYYY o YYYY-MM-DD) + time (HH:MM)
+        var baseISO = '';
+        if (rec.isoDate && /^\d{4}-\d{2}-\d{2}$/.test(rec.isoDate)) {
+            baseISO = rec.isoDate;
+        } else if (rec.date) {
+            var parts = String(rec.date).split('/');
             if (parts.length === 3) {
                 var dd = parts[0].padStart(2, '0');
                 var mm = parts[1].padStart(2, '0');
                 var yy = parts[2].length === 2 ? ('20' + parts[2]) : parts[2];
-                return yy + '-' + mm + '-' + dd;
+                baseISO = yy + '-' + mm + '-' + dd;
             }
         }
-        return toISODateLocal(new Date());
+        if (baseISO) {
+            var tp = parseTimeParts(rec.time);
+            if (tp && (tp.h < 4 || (tp.h === 4 && tp.m === 0))) {
+                var dObj = new Date(baseISO + 'T12:00:00');
+                dObj.setDate(dObj.getDate() - 1);
+                return toISODateLocal(dObj);
+            }
+            return baseISO;
+        }
+        return getBusinessDateISO(new Date());
+    }
+
+    function parseSaleISODate(sale) {
+        return parseRecordBusinessISODate(sale);
     }
 
     var toastTimer = null;
@@ -3744,16 +3890,11 @@
 
     function getProductUnitCost(prod) {
         if (!prod) return 0;
-        if (prod.isCombo && Array.isArray(prod.comboItems) && prod.comboItems.length) {
-            var sumCost = 0;
-            for (var i = 0; i < prod.comboItems.length; i++) {
-                var ci = prod.comboItems[i];
-                var ing = products.find(function(x) { return x.id === ci.prodId; });
-                if (ing) sumCost += Number(ing.cost || 0) * Number(ci.qty || 0);
-            }
-            return sumCost > 0 ? sumCost : Number(prod.cost || 0);
+        var explicitCost = Number(prod.cost || 0);
+        if (prod.isCombo) {
+            return explicitCost;
         }
-        return Number(prod.cost || 0);
+        return explicitCost;
     }
 
     function canSellWithoutStock(prod) {
@@ -3853,12 +3994,53 @@
         }
     }
 
-    function handleLogin() {
+    function getDeviceLabel() {
+        var ua = navigator.userAgent || '';
+        if (/iPad|Android|Tablet/i.test(ua)) return 'Tablet';
+        if (/iPhone|Mobile/i.test(ua)) return 'Móvil';
+        return 'PC / Caja';
+    }
+
+    function forceLogoutLocalScreen(reasonMsg) {
+        currentUser = null;
+        currentSessionToken = '';
+        pinBuffer = '';
+        var pInp = document.getElementById('login-pass-input');
+        if (pInp) pInp.value = '';
+        var posScr = document.getElementById('screen-pos');
+        var logScr = document.getElementById('screen-login');
+        if (posScr) posScr.style.display = 'none';
+        if (logScr) logScr.style.display = 'flex';
+        renderLoginUsers();
+        if (reasonMsg) {
+            var errBox = document.getElementById('login-error');
+            if (errBox) {
+                errBox.textContent = reasonMsg;
+                errBox.style.display = 'block';
+            }
+            toast(reasonMsg);
+        }
+    }
+
+    async function handleLogin() {
         var typed = (document.getElementById('login-user-input').value || '').trim().toLowerCase();
         var selected = (document.getElementById('login-user-select').value || '').trim().toLowerCase();
         var uName = typed || selected;
         var pass = (document.getElementById('login-pass-input').value || pinBuffer || '').trim();
         var errBox = document.getElementById('login-error');
+
+        // Antes de validar, sincronizar con Firebase si hay conexión para extraer todas las ventas recientes
+        if (navigator.onLine && typeof window.__fetchRemoteSnapshotDirect === 'function') {
+            var remoteData = await window.__fetchRemoteSnapshotDirect();
+            if (remoteData && remoteData.snapshot) {
+                if (localStorage.getItem('ew_pending_offline_sync') === '1') {
+                    mergeSnapshotWithLocal(remoteData.snapshot);
+                    localStorage.removeItem('ew_pending_offline_sync');
+                } else {
+                    applySnapshot(remoteData.snapshot, true);
+                }
+            }
+        }
 
         var found = usersList.find(function(u) { return u.username.toLowerCase() === uName && u.pass === pass; });
         if (!found) {
@@ -3867,14 +4049,64 @@
             return;
         }
 
+        var uKey = found.username.toLowerCase();
+        var myClientId = window.__EW_CLIENT_ID || localStorage.getItem('ew_client_id') || '';
+        var existingSess = activeUserSessions && activeUserSessions[uKey];
+        var isDuplicateOtherDevice = !!(existingSess && existingSess.active && existingSess.clientId && existingSess.clientId !== myClientId);
+
+        var restoredCart = [];
+        var restoredCustomer = '';
+        var restoredVerifon = false;
+        var restoredWh = found.whAccess === '2' ? 2 : 1;
+        var restoredShift = Number(found.defaultShift) || 1;
+        var restoredPriceTier = Number(found.priceTier) === 2 ? 2 : 1;
+
+        if (existingSess) {
+            if (Array.isArray(existingSess.savedCart) && existingSess.savedCart.length) {
+                restoredCart = JSON.parse(JSON.stringify(existingSess.savedCart));
+            }
+            if (existingSess.savedCustomer) restoredCustomer = String(existingSess.savedCustomer);
+            if (existingSess.savedVerifon) restoredVerifon = !!existingSess.savedVerifon;
+            if (existingSess.savedWh && (found.whAccess === 'both' || String(found.whAccess) === String(existingSess.savedWh))) {
+                restoredWh = Number(existingSess.savedWh);
+            }
+            if (existingSess.savedShift) restoredShift = Number(existingSess.savedShift);
+            if (existingSess.savedPriceTier) restoredPriceTier = Number(existingSess.savedPriceTier);
+        }
+
+        if (isDuplicateOtherDevice) {
+            var prevDev = existingSess.deviceName || 'otro dispositivo';
+            alert('⚠️ ALERTA DE SESIÓN ABIERTA EN OTRO DISPOSITIVO:\n\nEl usuario "' + found.name + '" (@' + found.username + ') estaba abierto en ' + prevDev + '.\n\nSe cerrará la sesión en ' + prevDev + ' y se han sincronizado todos sus datos y ventas pendientes en este dispositivo para que continúes trabajando sin perder nada.');
+        }
+
         errBox.style.display = 'none';
         currentUser = found;
-        activeWh = found.whAccess === '2' ? 2 : 1;
-        activeShift = Number(found.defaultShift) || 1;
-        activePriceTier = Number(found.priceTier) === 2 ? 2 : 1;
+        currentSessionToken = 'SES-' + Date.now() + '-' + Math.random().toString(36).substr(2, 5);
+        activeWh = restoredWh;
+        activeShift = restoredShift;
+        activePriceTier = restoredPriceTier;
         activeCatPage = 1;
-        cart = [];
-        verifonFeeEnabled = false;
+        cart = restoredCart;
+        verifonFeeEnabled = restoredVerifon;
+
+        var custInp = document.getElementById('inp-customer-name');
+        if (custInp) custInp.value = restoredCustomer;
+
+        activeUserSessions[uKey] = {
+            active: true,
+            clientId: myClientId,
+            deviceName: getDeviceLabel(),
+            sessionToken: currentSessionToken,
+            savedCart: JSON.parse(JSON.stringify(cart)),
+            savedCustomer: restoredCustomer,
+            savedVerifon: verifonFeeEnabled,
+            savedWh: activeWh,
+            savedShift: activeShift,
+            savedPriceTier: activePriceTier,
+            updatedAt: Date.now()
+        };
+        saveData('ew_active_sessions_v1', activeUserSessions);
+
         pinBuffer = '';
         document.getElementById('login-pass-input').value = '';
 
@@ -3884,7 +4116,13 @@
         var firstView = applyUserNavPermissions();
         updateTopbarUI();
         switchView(firstView);
-        toast('👋 Bienvenido, ' + found.name + ' (' + getPriceTierLabel(activePriceTier) + ')');
+        if (isDuplicateOtherDevice) {
+            toast('🔄 Sesión transferida desde ' + (existingSess.deviceName || 'otro dispositivo') + '. Datos y orden restaurados.');
+        } else if (cart.length > 0) {
+            toast('👋 Bienvenido, ' + found.name + ' • Orden en curso recuperada (' + cart.length + ' ítems)');
+        } else {
+            toast('👋 Bienvenido, ' + found.name + ' (' + getPriceTierLabel(activePriceTier) + ')');
+        }
     }
 
     function updateTopbarUI() {
@@ -4064,6 +4302,13 @@
     }
 
     function addProductToCart(prodId, customQty) {
+        if (shiftsState[activeWh] && shiftsState[activeWh].requiresFund && Number(shiftsState[activeWh].fund || 0) <= 0) {
+            toast('⚠️ La caja fue cerrada. Ingresa el Fondo Inicial en Apertura de Turno para comenzar a vender.');
+            renderDenomCalculator();
+            document.getElementById('inp-shift-fund').value = '0';
+            openMod('modal-shift');
+            return;
+        }
         var p = products.find(function(x) { return x.id === prodId; });
         if (!p) return;
 
@@ -4137,6 +4382,15 @@
             if (subRow) subRow.style.display = 'none';
             if (vfRow) vfRow.style.display = 'none';
             document.getElementById('sum-total').textContent = 'RD$ 0.00';
+            if (currentUser && currentUser.username) {
+                var uKeyEmpty = currentUser.username.toLowerCase();
+                if (activeUserSessions[uKeyEmpty] && Array.isArray(activeUserSessions[uKeyEmpty].savedCart) && activeUserSessions[uKeyEmpty].savedCart.length) {
+                    activeUserSessions[uKeyEmpty].savedCart = [];
+                    activeUserSessions[uKeyEmpty].savedCustomer = '';
+                    activeUserSessions[uKeyEmpty].savedVerifon = false;
+                    saveData('ew_active_sessions_v1', activeUserSessions);
+                }
+            }
             return;
         }
 
@@ -4185,6 +4439,17 @@
 
         if (scrollToBottom) {
             box.scrollTop = box.scrollHeight;
+        }
+        if (currentUser && currentUser.username) {
+            var uKeyCart = currentUser.username.toLowerCase();
+            if (!activeUserSessions[uKeyCart]) activeUserSessions[uKeyCart] = {};
+            activeUserSessions[uKeyCart].savedCart = JSON.parse(JSON.stringify(cart));
+            activeUserSessions[uKeyCart].savedCustomer = (document.getElementById('inp-customer-name') ? document.getElementById('inp-customer-name').value : '');
+            activeUserSessions[uKeyCart].savedVerifon = !!verifonFeeEnabled;
+            activeUserSessions[uKeyCart].savedWh = activeWh;
+            activeUserSessions[uKeyCart].savedShift = activeShift;
+            activeUserSessions[uKeyCart].savedPriceTier = activePriceTier;
+            saveData('ew_active_sessions_v1', activeUserSessions);
         }
     }
 
@@ -4346,7 +4611,7 @@
             status: 'COMPLETADA',
             shift: activeShift,
             shiftRun: (shiftsState[activeWh] && shiftsState[activeWh].run) || 1,
-            isoDate: toISODateLocal(nowObj),
+            isoDate: getBusinessDateISO(nowObj),
             date: nowObj.toLocaleDateString('es-DO'),
             time: nowObj.toLocaleTimeString('es-DO', { hour: '2-digit', minute: '2-digit' }),
             items: saleItemsSnapshot
@@ -4816,52 +5081,58 @@
     /* =========================================================================
        J. MÓDULO DE CAJA Z, DENOMINACIONES, ADELANTOS, COMPRAS Y EVENTUALIDADES
     ========================================================================= */
-    function getBusinessDateObj(dateObj) {
-        var d = new Date(dateObj || new Date());
-        // Si la hora es de madrugada (00:00 a 03:59), pertenece a la jornada comercial del día anterior (cierra a las 4 AM)
-        if (d.getHours() < 4) {
-            d.setDate(d.getDate() - 1);
-        }
-        return d;
-    }
 
-    function getBusinessDateISO(dateObj) {
-        return toISODateLocal(getBusinessDateObj(dateObj));
-    }
 
-    function getBusinessDateStr(dateObj) {
-        return getBusinessDateObj(dateObj).toLocaleDateString('es-DO');
+    function getCajaFilterValues() {
+        var dInp = document.getElementById('caja-date-filter');
+        var wSel = document.getElementById('caja-wh-filter');
+        var sSel = document.getElementById('caja-shift-filter');
+        var uSel = document.getElementById('caja-user-filter');
+
+        var dVal = dInp ? dInp.value : getBusinessDateISO(new Date());
+        var wVal = wSel ? Number(wSel.value) : activeWh;
+        var sVal = sSel ? Number(sSel.value) : activeShift;
+        var uVal = uSel ? uSel.value : 'all';
+
+        return { date: dVal, wh: wVal, shift: sVal, user: uVal };
     }
 
     function getActiveShiftSales() {
-        var bizISO = getBusinessDateISO(new Date());
-        var curRun = (shiftsState[activeWh] && shiftsState[activeWh].run) || 1;
+        var f = getCajaFilterValues();
+        var curRun = (shiftsState[f.wh] && shiftsState[f.wh].run) || 1;
         return salesHistory.filter(function(s) {
-            if (Number(s.wh) !== Number(activeWh)) return false;
+            if (Number(s.wh) !== Number(f.wh)) return false;
             if (s.status === 'ANULADA') return false;
-            if (Number(s.shift || 1) !== Number(activeShift)) return false;
+            if (Number(s.shift || 1) !== Number(f.shift)) return false;
             var sRun = s.shiftRun != null ? Number(s.shiftRun) : 1;
             if (sRun !== curRun) return false;
+            if (f.user !== 'all' && (s.cashier || '').toLowerCase() !== String(f.user).toLowerCase()) return false;
             var sISO = parseSaleISODate(s);
-            return sISO === bizISO;
+            if (f.date && sISO !== f.date) return false;
+            return true;
         });
     }
 
     function getActiveShiftOps(arr) {
-        var bizStr = getBusinessDateStr(new Date());
-        var curRun = (shiftsState[activeWh] && shiftsState[activeWh].run) || 1;
+        var f = getCajaFilterValues();
+        var curRun = (shiftsState[f.wh] && shiftsState[f.wh].run) || 1;
+        var targetISO = f.date || getBusinessDateISO(new Date());
+
         return (arr || []).filter(function(item) {
-            if (Number(item.wh) !== Number(activeWh)) return false;
-            if (item.shift != null && Number(item.shift) !== Number(activeShift)) return false;
+            if (Number(item.wh) !== Number(f.wh)) return false;
+            if (item.shift != null && Number(item.shift) !== Number(f.shift)) return false;
             var iRun = item.shiftRun != null ? Number(item.shiftRun) : 1;
             if (iRun !== curRun) return false;
-            if (item.date && item.date !== bizStr) return false;
+            if (f.user !== 'all' && item.cashier && String(item.cashier).toLowerCase() !== String(f.user).toLowerCase()) return false;
+            var itemISO = parseRecordBusinessISODate(item);
+            if (itemISO && itemISO !== targetISO) return false;
             return true;
         });
     }
 
     function getExpectedDrawerAmount() {
-        var fund = Number((shiftsState[activeWh] && shiftsState[activeWh].fund) || 0);
+        var f = getCajaFilterValues();
+        var fund = Number((shiftsState[f.wh] && shiftsState[f.wh].fund) || 0);
         var whSales = getActiveShiftSales();
         var cashSales = whSales.filter(function(s) { return s.method === 'Efectivo'; }).reduce(function(a, b) { return a + Number(b.total || 0); }, 0);
         var advCash = getActiveShiftOps(salaryAdvances).filter(function(a) { return a.method === 'Efectivo Caja'; }).reduce(function(a, b) { return a + Number(b.amount || 0); }, 0);
@@ -4872,9 +5143,32 @@
     }
 
     function renderCajaZ() {
-        var shiftLabel = activeShift === 2 ? 'Turno 2 (Tarde)' : 'Turno 1 (Mañana)';
-        document.getElementById('caja-wh-subtitle').textContent = 'Almacén Activo: ' + getWhName(activeWh) + ' • ' + shiftLabel;
-        var fund = Number((shiftsState[activeWh] && shiftsState[activeWh].fund) || 0);
+        var dInp = document.getElementById('caja-date-filter');
+        var wSel = document.getElementById('caja-wh-filter');
+        var sSel = document.getElementById('caja-shift-filter');
+        var uSel = document.getElementById('caja-user-filter');
+
+        if (dInp && !dInp.value) dInp.value = getBusinessDateISO(new Date());
+        if (wSel && !wSel.dataset.init) {
+            wSel.options[0].textContent = getWhName(1);
+            wSel.options[1].textContent = getWhName(2);
+            wSel.value = String(activeWh);
+            wSel.dataset.init = '1';
+        }
+        if (sSel && !sSel.dataset.init) {
+            sSel.value = String(activeShift);
+            sSel.dataset.init = '1';
+        }
+        if (uSel && uSel.options.length <= 1) {
+            uSel.innerHTML = '<option value="all">Todos los Usuarios</option>' + usersList.map(function(u) {
+                return '<option value="' + escHtml(u.name) + '">' + escHtml(u.name) + ' (@' + escHtml(u.username) + ')</option>';
+            }).join('');
+        }
+
+        var f = getCajaFilterValues();
+        var shiftLabel = f.shift === 2 ? 'Turno 2 (Tarde)' : 'Turno 1 (Mañana)';
+        document.getElementById('caja-wh-subtitle').textContent = 'Almacén Filtrado: ' + getWhName(f.wh) + ' • ' + shiftLabel + (f.user !== 'all' ? (' • Usuario: ' + f.user) : '');
+        var fund = Number((shiftsState[f.wh] && shiftsState[f.wh].fund) || 0);
 
         var whSales = getActiveShiftSales();
         var cashSales = whSales.filter(function(s) { return s.method === 'Efectivo'; }).reduce(function(a, b) { return a + Number(b.total || 0); }, 0);
@@ -5128,7 +5422,7 @@
        J1. MÓDULO REPORTES, GRÁFICAS, PRODUCTOS MÁS VENDIDOS Y GANANCIAS (📈 Reportes)
     ========================================================================= */
     function setReportPresetRange(preset) {
-        var today = new Date();
+        var today = getBusinessDateObj(new Date());
         var start = new Date(today);
         var end = new Date(today);
 
@@ -5157,7 +5451,7 @@
         var sInp = document.getElementById('rep-date-start');
         var eInp = document.getElementById('rep-date-end');
         if (!sInp.value || !eInp.value) {
-            var todayISO = toISODateLocal(new Date());
+            var todayISO = getBusinessDateISO(new Date());
             if (!sInp.value) sInp.value = todayISO;
             if (!eInp.value) eInp.value = todayISO;
         }
@@ -5201,7 +5495,7 @@
             var saleCost = 0;
             (s.items || []).forEach(function(it) {
                 var pRef = products.find(function(x) { return x.id === it.prodId; });
-                var unitCost = it.cost != null ? Number(it.cost) : getProductUnitCost(pRef);
+                var unitCost = (pRef && pRef.isCombo) ? Number(pRef.cost || 0) : (it.cost != null ? Number(it.cost) : getProductUnitCost(pRef));
                 var qty = Number(it.qty || 0);
                 var lineRev = Number(it.price || 0) * qty;
                 var lineCost = unitCost * qty;
@@ -5364,7 +5658,7 @@
         var filteredDrawerLogs = (drawerOpenLogs || []).filter(function(l) {
             if (whF !== 'all' && String(l.wh) !== whF) return false;
             if (shiftF !== 'all' && Number(l.shift || 1) !== Number(shiftF)) return false;
-            var lISO = l.isoDate || toISODateLocal(new Date());
+            var lISO = parseRecordBusinessISODate(l);
             if (startStr && lISO < startStr) return false;
             if (endStr && lISO > endStr) return false;
             return true;
@@ -5669,7 +5963,7 @@
             id: 'DRW-' + nowObj.getTime(),
             date: nowObj.toLocaleDateString('es-DO'),
             time: nowObj.toLocaleTimeString('es-DO', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-            isoDate: toISODateLocal(nowObj),
+            isoDate: getBusinessDateISO(nowObj),
             wh: activeWh,
             whName: getWhName(activeWh),
             cashier: u.name,
@@ -5836,8 +6130,9 @@
 
     function renderZReport80HTML(countedPhysical, closeNote) {
         var logo = '<img src="' + THERMAL_LOGO_URI + '" class="tk-logo" alt="EL WEY PICA POLLO">';
-        var shiftLabel = activeShift === 2 ? 'Turno 2 (Tarde)' : 'Turno 1 (Mañana)';
-        var fund = Number((shiftsState[activeWh] && shiftsState[activeWh].fund) || 0);
+        var f = getCajaFilterValues();
+        var shiftLabel = f.shift === 2 ? 'Turno 2 (Tarde)' : 'Turno 1 (Mañana)';
+        var fund = Number((shiftsState[f.wh] && shiftsState[f.wh].fund) || 0);
         var whSales = getActiveShiftSales();
         var cashList = whSales.filter(function(s) { return s.method === 'Efectivo'; });
         var cardList = whSales.filter(function(s) { return s.method === 'Tarjeta'; });
@@ -5865,10 +6160,10 @@
                 '<div style="margin-top:4px;border:1.5px solid #000;padding:4px;font-weight:900;">REPORTE DE CIERRE DE CAJA</div>' +
             '</div>' +
             '<div class="tk-dash"></div>' +
-            '<div><b>Almacén:</b> ' + escHtml(getWhName(activeWh)) + '</div>' +
+            '<div><b>Almacén:</b> ' + escHtml(getWhName(f.wh)) + '</div>' +
             '<div><b>Turno:</b> ' + escHtml(shiftLabel) + '</div>' +
-            '<div><b>Fecha:</b> ' + new Date().toLocaleString('es-DO') + '</div>' +
-            '<div><b>Cajero:</b> ' + escHtml(getActiveCashier().name) + '</div>' +
+            '<div><b>Fecha Cierre:</b> ' + escHtml(f.date) + ' (' + new Date().toLocaleTimeString('es-DO', {hour:'2-digit', minute:'2-digit'}) + ')</div>' +
+            '<div><b>Cajero Filtrado:</b> ' + escHtml(f.user !== 'all' ? f.user : getActiveCashier().name) + '</div>' +
             '<div class="tk-dash"></div>' +
             '<div class="tk-row"><span><b>Fondo Inicial:</b></span><span><b>' + fmtMoney(fund) + '</b></span></div>' +
             '<div class="tk-row"><span>Venta Efectivo (' + cashList.length + '):</span><span>' + fmtMoney(cashSales) + '</span></div>' +
@@ -5891,7 +6186,8 @@
 
     function renderZProductsSold80HTML() {
         var logo = '<img src="' + THERMAL_LOGO_URI + '" class="tk-logo" alt="EL WEY PICA POLLO">';
-        var shiftLabel = activeShift === 2 ? 'Turno 2 (Tarde)' : 'Turno 1 (Mañana)';
+        var f = getCajaFilterValues();
+        var shiftLabel = f.shift === 2 ? 'Turno 2 (Tarde)' : 'Turno 1 (Mañana)';
         var whSales = getActiveShiftSales();
 
         var prodMap = {};
@@ -6110,6 +6406,26 @@
         });
     }
 
+    function mergeUniqueRecordsById(localArr, remoteArr) {
+        var map = {};
+        var order = [];
+        (Array.isArray(remoteArr) ? remoteArr : []).forEach(function(item) {
+            if (!item) return;
+            var k = String(item.id || item.code || JSON.stringify(item));
+            map[k] = item;
+            order.push(k);
+        });
+        (Array.isArray(localArr) ? localArr : []).forEach(function(item) {
+            if (!item) return;
+            var k = String(item.id || item.code || JSON.stringify(item));
+            if (!map.hasOwnProperty(k)) {
+                order.push(k);
+            }
+            map[k] = item;
+        });
+        return order.map(function(k) { return map[k]; });
+    }
+
     function buildSnapshot() {
         var cleanSales = sanitizeSalesForStorage(salesHistory);
         return {
@@ -6120,11 +6436,13 @@
             products: products,
             salesHistory: cleanSales,
             invLogs: invLogs,
+            holdOrders: holdOrders,
             salaryAdvances: salaryAdvances,
             productPurchases: productPurchases,
             cashEvents: cashEvents,
             conducesHistory: conducesHistory,
             drawerOpenLogs: drawerOpenLogs,
+            activeUserSessions: activeUserSessions,
             shiftsState: shiftsState,
             ordSeq: ordSeq,
             advSeq: advSeq,
@@ -6133,24 +6451,57 @@
         };
     }
 
-    function applySnapshot(snap) {
+    function mergeSnapshotWithLocal(snap) {
         if (!snap || typeof snap !== 'object') return;
         if (snap.bizSettings) { bizSettings = snap.bizSettings; saveData('ew_biz_v2', bizSettings, true); }
         if (Array.isArray(snap.usersList) && snap.usersList.length) { usersList = snap.usersList; saveData('ew_users_v4', usersList, true); }
         if (Array.isArray(snap.categories) && snap.categories.length) { categories = snap.categories; saveData('ew_cats_v1', categories, true); }
         if (Array.isArray(snap.suppliersList)) { suppliersList = snap.suppliersList; saveData('ew_suppliers_v1', suppliersList, true); }
-        if (Array.isArray(snap.products) && snap.products.length) { products = snap.products; saveData('ew_products_v4', products, true); }
-        if (Array.isArray(snap.salesHistory)) { salesHistory = snap.salesHistory; saveData('ew_sales_v1', salesHistory, true); }
-        if (Array.isArray(snap.invLogs)) { invLogs = snap.invLogs; saveData('ew_invlogs_v1', invLogs, true); }
-        if (Array.isArray(snap.salaryAdvances)) { salaryAdvances = snap.salaryAdvances; saveData('ew_advances_v1', salaryAdvances, true); }
-        if (Array.isArray(snap.productPurchases)) { productPurchases = snap.productPurchases; saveData('ew_purchases_v1', productPurchases, true); }
-        if (Array.isArray(snap.cashEvents)) { cashEvents = snap.cashEvents; saveData('ew_events_v1', cashEvents, true); }
-        if (Array.isArray(snap.conducesHistory)) { conducesHistory = snap.conducesHistory; saveData('ew_conduces_v1', conducesHistory, true); }
-        if (snap.drawerOpenLogs) { drawerOpenLogs = snap.drawerOpenLogs; saveData('ew_drawer_logs_v1', drawerOpenLogs, true); }
-        if (snap.shiftsState) { shiftsState = snap.shiftsState; saveData('ew_shifts', shiftsState, true); }
-        if (snap.ordSeq) { ordSeq = Number(snap.ordSeq); saveData('ew_order_counter', ordSeq, true); }
-        if (snap.advSeq) { advSeq = Number(snap.advSeq); saveData('ew_adv_counter', advSeq, true); }
-        if (snap.cndSeq) { cndSeq = Number(snap.cndSeq); saveData('ew_cnd_counter', cndSeq, true); }
+
+        if (Array.isArray(snap.salesHistory)) {
+            salesHistory = mergeUniqueRecordsById(salesHistory, snap.salesHistory);
+            saveData('ew_sales_v1', salesHistory, true);
+        }
+        if (Array.isArray(snap.invLogs)) {
+            invLogs = mergeUniqueRecordsById(invLogs, snap.invLogs);
+            saveData('ew_invlogs_v1', invLogs, true);
+        }
+        if (Array.isArray(snap.holdOrders)) {
+            holdOrders = snap.holdOrders;
+            saveData('ew_holds_v1', holdOrders, true);
+        }
+        if (Array.isArray(snap.holdOrders)) {
+            holdOrders = mergeUniqueRecordsById(holdOrders, snap.holdOrders);
+            saveData('ew_holds_v1', holdOrders, true);
+        }
+        if (Array.isArray(snap.salaryAdvances)) {
+            salaryAdvances = mergeUniqueRecordsById(salaryAdvances, snap.salaryAdvances);
+            saveData('ew_advances_v1', salaryAdvances, true);
+        }
+        if (Array.isArray(snap.productPurchases)) {
+            productPurchases = mergeUniqueRecordsById(productPurchases, snap.productPurchases);
+            saveData('ew_purchases_v1', productPurchases, true);
+        }
+        if (Array.isArray(snap.cashEvents)) {
+            cashEvents = mergeUniqueRecordsById(cashEvents, snap.cashEvents);
+            saveData('ew_events_v1', cashEvents, true);
+        }
+        if (Array.isArray(snap.conducesHistory)) {
+            conducesHistory = mergeUniqueRecordsById(conducesHistory, snap.conducesHistory);
+            saveData('ew_conduces_v1', conducesHistory, true);
+        }
+        if (Array.isArray(snap.drawerOpenLogs)) {
+            drawerOpenLogs = mergeUniqueRecordsById(drawerOpenLogs, snap.drawerOpenLogs);
+            saveData('ew_drawer_logs_v1', drawerOpenLogs, true);
+        }
+        if (snap.activeUserSessions && typeof snap.activeUserSessions === 'object') {
+            activeUserSessions = Object.assign({}, snap.activeUserSessions, activeUserSessions);
+            saveData('ew_active_sessions_v1', activeUserSessions, true);
+        }
+        if (snap.ordSeq) { ordSeq = Math.max(Number(ordSeq || 1), Number(snap.ordSeq)); saveData('ew_order_counter', ordSeq, true); }
+        if (snap.advSeq) { advSeq = Math.max(Number(advSeq || 1), Number(snap.advSeq)); saveData('ew_adv_counter', advSeq, true); }
+        if (snap.cndSeq) { cndSeq = Math.max(Number(cndSeq || 1), Number(snap.cndSeq)); saveData('ew_cnd_counter', cndSeq, true); }
+
         updateTopbarUI();
         renderLoginUsers();
         if (currentUser) {
@@ -6159,6 +6510,77 @@
         }
     }
 
+    function applySnapshot(snap, skipForceLogoutCheck) {
+        if (!snap || typeof snap !== 'object') return;
+        if (snap.bizSettings) { bizSettings = snap.bizSettings; saveData('ew_biz_v2', bizSettings, true); }
+        if (Array.isArray(snap.usersList) && snap.usersList.length) { usersList = snap.usersList; saveData('ew_users_v4', usersList, true); }
+        if (Array.isArray(snap.categories) && snap.categories.length) { categories = snap.categories; saveData('ew_cats_v1', categories, true); }
+        if (Array.isArray(snap.suppliersList)) { suppliersList = snap.suppliersList; saveData('ew_suppliers_v1', suppliersList, true); }
+        if (Array.isArray(snap.products) && snap.products.length) { products = snap.products; saveData('ew_products_v4', products, true); }
+        if (Array.isArray(snap.salesHistory)) {
+            salesHistory = mergeUniqueRecordsById(salesHistory, snap.salesHistory);
+            saveData('ew_sales_v1', salesHistory, true);
+        }
+        if (Array.isArray(snap.invLogs)) {
+            invLogs = mergeUniqueRecordsById(invLogs, snap.invLogs);
+            saveData('ew_invlogs_v1', invLogs, true);
+        }
+        if (Array.isArray(snap.salaryAdvances)) {
+            salaryAdvances = mergeUniqueRecordsById(salaryAdvances, snap.salaryAdvances);
+            saveData('ew_advances_v1', salaryAdvances, true);
+        }
+        if (Array.isArray(snap.productPurchases)) {
+            productPurchases = mergeUniqueRecordsById(productPurchases, snap.productPurchases);
+            saveData('ew_purchases_v1', productPurchases, true);
+        }
+        if (Array.isArray(snap.cashEvents)) {
+            cashEvents = mergeUniqueRecordsById(cashEvents, snap.cashEvents);
+            saveData('ew_events_v1', cashEvents, true);
+        }
+        if (Array.isArray(snap.conducesHistory)) {
+            conducesHistory = mergeUniqueRecordsById(conducesHistory, snap.conducesHistory);
+            saveData('ew_conduces_v1', conducesHistory, true);
+        }
+        if (Array.isArray(snap.drawerOpenLogs)) {
+            drawerOpenLogs = mergeUniqueRecordsById(drawerOpenLogs, snap.drawerOpenLogs);
+            saveData('ew_drawer_logs_v1', drawerOpenLogs, true);
+        }
+        if (snap.activeUserSessions && typeof snap.activeUserSessions === 'object') {
+            activeUserSessions = snap.activeUserSessions;
+            saveData('ew_active_sessions_v1', activeUserSessions, true);
+        }
+        if (snap.shiftsState) { shiftsState = snap.shiftsState; saveData('ew_shifts', shiftsState, true); }
+        if (snap.ordSeq) { ordSeq = Math.max(Number(ordSeq || 1), Number(snap.ordSeq)); saveData('ew_order_counter', ordSeq, true); }
+        if (snap.advSeq) { advSeq = Math.max(Number(advSeq || 1), Number(snap.advSeq)); saveData('ew_adv_counter', advSeq, true); }
+        if (snap.cndSeq) { cndSeq = Math.max(Number(cndSeq || 1), Number(snap.cndSeq)); saveData('ew_cnd_counter', cndSeq, true); }
+
+        // Verificar si el usuario actual fue abierto/cerrado desde otro dispositivo
+        if (!skipForceLogoutCheck && currentUser && currentUser.username) {
+            var curKey = currentUser.username.toLowerCase();
+            var remoteSess = activeUserSessions[curKey];
+            var myCid = window.__EW_CLIENT_ID || localStorage.getItem('ew_client_id') || '';
+            if (remoteSess && (!remoteSess.active || (remoteSess.clientId && remoteSess.clientId !== myCid) || (remoteSess.sessionToken && remoteSess.sessionToken !== currentSessionToken))) {
+                forceLogoutLocalScreen('⚠️ Sesión cerrada: este usuario se inició en otro dispositivo y los datos fueron transferidos.');
+                return;
+            }
+        }
+
+        updateTopbarUI();
+        renderLoginUsers();
+        if (currentUser) {
+            renderCatalog();
+            renderCart(false);
+            var activeViewEl = document.querySelector('.view-section.active');
+            if (activeViewEl) {
+                if (activeViewEl.id === 'view-historial') renderHistoryTable();
+                if (activeViewEl.id === 'view-caja') renderCajaZ();
+                if (activeViewEl.id === 'view-reportes') renderReportsView();
+                if (activeViewEl.id === 'view-inventario') renderInventory();
+            }
+        }
+    }
+
+    window.__mergeFirebaseSnapshot = mergeSnapshotWithLocal;
     window.__getFirebaseSnapshot = buildSnapshot;
     window.__applyFirebaseSnapshot = applySnapshot;
 
@@ -6285,12 +6707,23 @@
             } else if (act === 'do-login') {
                 handleLogin();
             } else if (act === 'logout') {
-                currentUser = null;
-                pinBuffer = '';
-                document.getElementById('login-pass-input').value = '';
-                document.getElementById('screen-pos').style.display = 'none';
-                document.getElementById('screen-login').style.display = 'flex';
-                renderLoginUsers();
+                if (currentUser && currentUser.username) {
+                    var luKey = currentUser.username.toLowerCase();
+                    activeUserSessions[luKey] = {
+                        active: false,
+                        clientId: window.__EW_CLIENT_ID || '',
+                        sessionToken: '',
+                        savedCart: JSON.parse(JSON.stringify(cart || [])),
+                        savedCustomer: (document.getElementById('inp-customer-name') ? document.getElementById('inp-customer-name').value : ''),
+                        savedVerifon: !!verifonFeeEnabled,
+                        savedWh: activeWh,
+                        savedShift: activeShift,
+                        savedPriceTier: activePriceTier,
+                        updatedAt: Date.now()
+                    };
+                    saveData('ew_active_sessions_v1', activeUserSessions);
+                }
+                forceLogoutLocalScreen('');
             } else if (act === 'nav') {
                 switchView(el.getAttribute('data-view'));
             } else if (act === 'set-wh') {
@@ -6441,7 +6874,8 @@
                 recalcDenomTotal();
             } else if (act === 'save-shift-fund') {
                 var fVal = parseFloat(document.getElementById('inp-shift-fund').value || '0') || 0;
-                shiftsState[activeWh] = { fund: fVal };
+                var prevRun = (shiftsState[activeWh] && shiftsState[activeWh].run) || 1;
+                shiftsState[activeWh] = { fund: fVal, run: prevRun, requiresFund: false };
                 saveData('ew_shifts', shiftsState);
                 updateTopbarUI();
                 renderCajaZ();
@@ -6458,6 +6892,7 @@
                 var counted = parseFloat(document.getElementById('inp-cz-counted').value || '0') || 0;
                 var cNote = (document.getElementById('inp-cz-note').value || '').trim();
                 var resetTurno = document.getElementById('chk-reset-turno') && document.getElementById('chk-reset-turno').checked;
+                var f = getCajaFilterValues();
                 
                 closeMod('modal-close-z');
                 var dualZHtml = '<div class="ticket-section-z">' + renderZReport80HTML(counted, cNote) + '</div>' +
@@ -6466,19 +6901,29 @@
                 openReceiptViewer('Cierre Z + Productos Vendidos (80mm)', '#18181b', dualZHtml, true);
 
                 if (resetTurno) {
-                    // Cierre Z de turno: Colocar 0 en inicial para que la próxima persona cuente su fondo e inicie de 0.
-                    // Se incrementa el run de sesión para separar el arqueo de caja Z actual sin perder jamás ninguna venta en los reportes gerenciales del día.
-                    if (!shiftsState[activeWh]) shiftsState[activeWh] = {};
-                    shiftsState[activeWh].fund = 0;
-                    shiftsState[activeWh].run = (shiftsState[activeWh].run || 1) + 1;
-                    activeShift = activeShift === 1 ? 2 : 1;
+                    // Cierre Z de turno: limpiar todos los campos a 0 y exigir nuevo fondo inicial
+                    var targetWh = f.wh || activeWh;
+                    if (!shiftsState[targetWh]) shiftsState[targetWh] = {};
+                    shiftsState[targetWh].fund = 0;
+                    shiftsState[targetWh].run = (shiftsState[targetWh].run || 1) + 1;
+                    shiftsState[targetWh].requiresFund = true;
+
+                    // Reiniciar denominaciones en memoria
+                    DOMINICAN_DENOMS.forEach(function(d) { denomCounts[d] = 0; });
+
+                    // Limpiar carrito y campos activos de venta
+                    cart = [];
+                    verifonFeeEnabled = false;
+                    var custInp = document.getElementById('inp-customer-name');
+                    if (custInp) custInp.value = '';
 
                     saveData('ew_shifts', shiftsState);
 
                     updateTopbarUI();
                     renderCajaZ();
                     renderCatalog();
-                    toast('🔄 Cierre Z completado. Turno cambiado a ' + (activeShift === 2 ? 'Turno 2' : 'Turno 1') + ' con fondo inicial en RD$ 0.00');
+                    renderCart();
+                    toast('🔒 Cierre Z completado. Todos los valores quedaron en RD$ 0.00. Debe ingresar fondo inicial para volver a vender.');
                 }
             } else if (act === 'open-modal-adelantos') {
                 openMod('modal-adelantos');
