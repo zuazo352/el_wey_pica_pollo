@@ -1866,6 +1866,7 @@
             <button type="button" class="nav-btn" data-action="nav" data-view="caja">💰 Caja Z</button>
             <button type="button" class="nav-btn" data-action="nav" data-view="reportes">📈 Reportes</button>
             <button type="button" class="nav-btn" data-action="nav" data-view="conduce">🚚 Conduce</button>
+            <button type="button" class="nav-btn" data-action="nav" data-view="nomina">👷 Personal &amp; Nómina</button>
             <button type="button" class="nav-btn" data-action="nav" data-view="config">⚙️ Configuración</button>
             <button type="button" id="btn-top-shift" class="nav-btn nav-btn-shift" data-action="open-shift-modal">💵 Fondo: RD$ 0</button>
             <button type="button" class="nav-btn nav-btn-exit" data-action="logout">🚪 Salir</button>
@@ -2141,8 +2142,8 @@
                 </div>
             </div>
 
-            <!-- Filtros detallados para Caja Z similares al módulo de Reportes -->
-            <div class="rep-filter-bar" style="margin-bottom:12px;">
+            <!-- Filtros detallados para Caja Z (Solo visibles para Administrador para auditar cierres anteriores) -->
+            <div id="caja-admin-filter-bar" class="rep-filter-bar" style="margin-bottom:12px;">
                 <div class="rep-date-group">
                     <div class="rep-date-fld">
                         <label>📅 Fecha Caja</label>
@@ -2170,8 +2171,8 @@
                     </div>
                     <button type="button" class="btn-primary-green" style="height:38px;" data-action="caja-apply">🔍 Filtrar Caja</button>
                 </div>
-                <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                    <button type="button" class="filter-pill active" data-action="caja-preset-today">Hoy</button>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                    <button type="button" class="filter-pill active" data-action="caja-preset-today">Hoy / Mi Caja Activa</button>
                 </div>
             </div>
 
@@ -2291,6 +2292,12 @@
                             <option value="all">Ambos Turnos (Día Completo)</option>
                             <option value="1">Solo Turno 1 (Mañana)</option>
                             <option value="2">Solo Turno 2 (Tarde)</option>
+                        </select>
+                    </div>
+                    <div class="rep-date-fld">
+                        <label>👤 Usuario / Cajero</label>
+                        <select id="rep-user-filter">
+                            <option value="all">Todos los Usuarios</option>
                         </select>
                     </div>
                     <button type="button" class="btn-primary-green" style="height:38px;" data-action="rep-apply">🔍 Generar Reporte</button>
@@ -2525,7 +2532,162 @@
         </div>
     </div>
 
-    <!-- =================================================================
+        <!-- =================================================================
+         VISTA 5C: PERSONAL & NÓMINA QUINCENAL (👷 Personal & Nómina)
+    ================================================================== -->
+    <div id="view-nomina" class="view-section">
+        <div class="page-wrap">
+            <div class="page-head">
+                <div>
+                    <h2>👷 Personal &amp; Nómina Quincenal</h2>
+                    <div style="font-size:0.8rem;font-weight:700;color:var(--muted);margin-top:3px;">
+                        Registro de empleados, control de quincenas con calendario y descuento automático de adelantos de sueldo registrados en Caja
+                    </div>
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    <button type="button" class="tab-btn" style="background:#dbeafe;border-color:var(--info);color:#1e40af;" data-action="open-modal-adelantos">💸 Registrar Adelanto en Caja</button>
+                    <button type="button" class="btn-cobrar" style="height:38px;padding:0 14px;font-size:0.82rem;" data-action="nom-print-sheet">🖨️ Imprimir Hoja de Nómina (80mm)</button>
+                </div>
+            </div>
+
+            <!-- Filtro de Período Quincenal + Calendario -->
+            <div class="rep-filter-bar" style="margin-bottom:14px;">
+                <div class="rep-date-group">
+                    <div class="rep-date-fld">
+                        <label>📅 Desde (Calendario)</label>
+                        <input type="date" id="nom-date-start">
+                    </div>
+                    <div class="rep-date-fld">
+                        <label>📅 Hasta (Calendario)</label>
+                        <input type="date" id="nom-date-end">
+                    </div>
+                    <div class="rep-date-fld">
+                        <label>👷 Empleado</label>
+                        <select id="nom-emp-filter">
+                            <option value="all">Todo el Personal Activo</option>
+                        </select>
+                    </div>
+                    <button type="button" class="btn-primary-green" style="height:38px;" data-action="nom-apply">🔍 Calcular Quincena</button>
+                </div>
+
+                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                    <button type="button" class="filter-pill" data-action="nom-preset" data-preset="q1">1ra Quincena (1 al 15)</button>
+                    <button type="button" class="filter-pill" data-action="nom-preset" data-preset="q2">2da Quincena (16 al Fin)</button>
+                    <button type="button" class="filter-pill" data-action="nom-preset" data-preset="15days">Últimos 15 días</button>
+                </div>
+            </div>
+
+            <!-- Tarjetas KPI de Nómina Quincenal -->
+            <div class="stat-grid">
+                <div class="stat-card">
+                    <div class="stat-lbl">👥 Personal Activo</div>
+                    <div id="nom-kpi-count" class="stat-val">0</div>
+                    <div class="stat-sub">Empleados registrados</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-lbl">💵 Sueldo Bruto Quincena</div>
+                    <div id="nom-kpi-gross" class="stat-val" style="color:var(--info);">RD$ 0.00</div>
+                    <div class="stat-sub">Total asignado en quincena</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-lbl">💸 Adelantos Descontados</div>
+                    <div id="nom-kpi-advances" class="stat-val" style="color:var(--primary);">RD$ 0.00</div>
+                    <div id="nom-kpi-adv-cnt" class="stat-sub">0 vales en el período</div>
+                </div>
+                <div class="stat-card" style="border:2px solid var(--success);background:#f0fdf4;">
+                    <div class="stat-lbl" style="color:#166534;">✅ Neto a Pagar en Quincena</div>
+                    <div id="nom-kpi-net" class="stat-val" style="color:var(--success);">RD$ 0.00</div>
+                    <div id="nom-period-lbl" class="stat-sub" style="color:#166534;font-weight:900;">Período seleccionado</div>
+                </div>
+            </div>
+
+            <!-- Formulario Registro de Personal + Tabla de Liquidación Quincenal -->
+            <div class="cfg-grid" style="grid-template-columns: minmax(310px, 380px) minmax(0, 1fr); align-items: start; margin-bottom: 14px;">
+                <div class="cfg-card">
+                    <h3 id="nom-form-title">➕ Registrar Nuevo Empleado</h3>
+                    <input type="hidden" id="nom-edit-id">
+                    <div class="fld">
+                        <label>Nombre Completo *</label>
+                        <input type="text" id="nom-emp-name" placeholder="Ej. Carlos Rodríguez">
+                    </div>
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                        <div class="fld">
+                            <label># Cédula *</label>
+                            <input type="text" id="nom-emp-cedula" placeholder="000-0000000-0">
+                        </div>
+                        <div class="fld">
+                            <label># Teléfono *</label>
+                            <input type="text" id="nom-emp-phone" placeholder="809-000-0000">
+                        </div>
+                    </div>
+                    <div class="fld">
+                        <label>Dirección</label>
+                        <input type="text" id="nom-emp-address" placeholder="Calle, Sector, Ciudad">
+                    </div>
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                        <div class="fld">
+                            <label>📅 Fecha de Ingreso *</label>
+                            <input type="date" id="nom-emp-hiredate">
+                        </div>
+                        <div class="fld">
+                            <label>💵 Pago x Quincena (RD$) *</label>
+                            <input type="number" id="nom-emp-pay" step="0.01" min="0" placeholder="0.00">
+                        </div>
+                    </div>
+                    <div style="display:flex;gap:8px;">
+                        <button type="button" id="btn-nom-cancel-edit" class="tab-btn" style="display:none;" data-action="nom-reset-form">Cancelar</button>
+                        <button type="button" class="btn-primary-green" style="flex:1;height:42px;" data-action="nom-save-emp">💾 Guardar Empleado</button>
+                    </div>
+                </div>
+
+                <div class="card-table">
+                    <div style="padding:12px 14px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+                        <h3 style="font-size:0.95rem;font-weight:900;color:var(--text);">📋 Liquidación de Nómina Quincenal (Sueldo vs Adelantos)</h3>
+                        <span id="nom-table-range-lbl" style="font-size:0.78rem;font-weight:800;color:var(--info);">Período activo</span>
+                    </div>
+                    <table class="tbl">
+                        <thead>
+                            <tr>
+                                <th>EMPLEADO</th>
+                                <th># CÉDULA / TEL.</th>
+                                <th>INGRESO</th>
+                                <th>PAGO QUINCENA</th>
+                                <th>ADELANTOS CAJA</th>
+                                <th>NETO A PAGAR</th>
+                                <th style="text-align:center;">ACCIONES</th>
+                            </tr>
+                        </thead>
+                        <tbody id="nom-tbody"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Desglose detallado de Adelantos vinculados en el rango del calendario -->
+            <div class="card-table">
+                <div style="padding:12px 14px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+                    <h3 style="font-size:0.92rem;font-weight:900;color:var(--text);">💸 Detalle de Adelantos de Sueldo Descontados en este Período</h3>
+                    <span id="nom-adv-detail-summary" style="font-size:0.78rem;font-weight:800;color:var(--muted);">0 vales aplicados</span>
+                </div>
+                <table class="tbl">
+                    <thead>
+                        <tr>
+                            <th>N° VALE</th>
+                            <th>FECHA / HORA</th>
+                            <th>EMPLEADO</th>
+                            <th>CÉDULA</th>
+                            <th>MÉTODO</th>
+                            <th>CONCEPTO</th>
+                            <th>MONTO</th>
+                            <th style="text-align:center;">RECIBO</th>
+                        </tr>
+                    </thead>
+                    <tbody id="nom-advances-tbody"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+<!-- =================================================================
          VISTA 6: CONFIGURACIÓN, USUARIOS CON PERMISOS POR MÓDULO Y NUBE (⚙️ Configuración)
     ================================================================== -->
     <div id="view-config" class="view-section">
@@ -2633,6 +2795,7 @@
                             <label class="perm-chk"><input type="checkbox" id="perm-caja" checked> 💰 Caja Z</label>
                             <label class="perm-chk"><input type="checkbox" id="perm-reportes" checked> 📈 Reportes</label>
                             <label class="perm-chk"><input type="checkbox" id="perm-conduce" checked> 🚚 Conduce</label>
+                            <label class="perm-chk"><input type="checkbox" id="perm-nomina"> 👷 Personal &amp; Nómina</label>
                             <label class="perm-chk"><input type="checkbox" id="perm-config"> ⚙️ Configuración</label>
                         </div>
                     </div>
@@ -2903,6 +3066,13 @@
             <button type="button" class="modal-close" data-action="close-modal" data-modal="modal-adelantos">✕</button>
         </div>
         <div class="modal-body">
+            <div class="fld" style="background:#eff6ff;border:1.5px solid #93c5fd;border-radius:9px;padding:8px 10px;">
+                <label style="color:#1e3a8a;">👷 Seleccionar Empleado Registrado en Nómina (Recomendado)</label>
+                <select id="sel-adv-staff">
+                    <option value="">-- Escribir nombre manualmente abajo --</option>
+                </select>
+                <div id="adv-staff-quincena-info" style="display:none;font-size:0.75rem;font-weight:900;color:#15803d;margin-top:5px;"></div>
+            </div>
             <div style="display:grid;grid-template-columns:1.3fr 0.7fr;gap:8px;">
                 <div class="fld">
                     <label>Nombre Completo del Empleado *</label>
@@ -3628,7 +3798,7 @@
     /* =========================================================================
        C. ESTADO INICIAL DE DATOS (CONSERVANDO EXACTAMENTE LAS LLAVES LOCALSTORAGE)
     ========================================================================= */
-    var ALL_MODULE_KEYS = ['ventas', 'inventario', 'productos', 'historial', 'caja', 'reportes', 'conduce', 'config'];
+    var ALL_MODULE_KEYS = ['ventas', 'inventario', 'productos', 'historial', 'caja', 'reportes', 'conduce', 'nomina', 'config'];
     var ITEMS_PER_CAT_PAGE = 8;
 
     var bizSettings = loadData('ew_biz_v2', {
@@ -3648,10 +3818,15 @@
     });
 
     var usersList = loadData('ew_users_v4', [
-        { id: 1, name: 'Administrador General', username: 'admin', pass: '1234', role: 'Administrador', whAccess: 'both', priceTier: 1, permissions: ['ventas', 'inventario', 'productos', 'historial', 'caja', 'reportes', 'conduce', 'config'] },
+        { id: 1, name: 'Administrador General', username: 'admin', pass: '1234', role: 'Administrador', whAccess: 'both', priceTier: 1, permissions: ['ventas', 'inventario', 'productos', 'historial', 'caja', 'reportes', 'conduce', 'nomina', 'config'] },
         { id: 2, name: 'Cajero Turno Día', username: 'cajero1', pass: '0000', role: 'Cajero', whAccess: '1', priceTier: 1, permissions: ['ventas', 'inventario', 'historial', 'caja', 'conduce'] },
         { id: 3, name: 'Cajero Sucursal', username: 'cajero2', pass: '1111', role: 'Cajero', whAccess: '2', priceTier: 2, permissions: ['ventas', 'historial', 'caja'] }
     ]);
+    usersList.forEach(function(u) {
+        if (u && (u.username === 'admin' || u.role === 'Administrador') && Array.isArray(u.permissions) && u.permissions.indexOf('nomina') === -1) {
+            u.permissions.push('nomina');
+        }
+    });
 
     var categories = loadData('ew_cats_v1', ['Pollo Frito', 'Combos', 'Guarniciones', 'Bebidas']);
 
@@ -3673,6 +3848,7 @@
     var invLogs = loadData('ew_invlogs_v1', []);
     var holdOrders = loadData('ew_holds_v1', []);
     var salaryAdvances = loadData('ew_advances_v1', []);
+    var staffList = loadData('ew_staff_v1', []);
     var productPurchases = loadData('ew_purchases_v1', []);
     var cashEvents = loadData('ew_events_v1', []);
     var conducesHistory = loadData('ew_conduces_v1', []);
@@ -3845,7 +4021,7 @@
     function userHasModuleAccess(user, modKey) {
         if (!user) return false;
         if (user.username === 'admin' || user.role === 'Administrador') {
-            if (!Array.isArray(user.permissions) || !user.permissions.length) return true;
+            return true;
         }
         var perms = Array.isArray(user.permissions) && user.permissions.length ? user.permissions : ALL_MODULE_KEYS;
         return perms.indexOf(modKey) !== -1;
@@ -4113,6 +4289,15 @@
         document.getElementById('screen-login').style.display = 'none';
         document.getElementById('screen-pos').style.display = 'flex';
 
+        var wSelReset = document.getElementById('caja-wh-filter');
+        var sSelReset = document.getElementById('caja-shift-filter');
+        var dInpReset = document.getElementById('caja-date-filter');
+        var uSelReset = document.getElementById('caja-user-filter');
+        if (wSelReset) delete wSelReset.dataset.init;
+        if (sSelReset) delete sSelReset.dataset.init;
+        if (dInpReset) dInpReset.value = getBusinessDateISO(new Date());
+        if (uSelReset) uSelReset.value = 'all';
+
         var firstView = applyUserNavPermissions();
         updateTopbarUI();
         switchView(firstView);
@@ -4191,6 +4376,7 @@
         if (viewName === 'caja') renderCajaZ();
         if (viewName === 'reportes') renderReportsView();
         if (viewName === 'conduce') renderConduceView();
+        if (viewName === 'nomina') renderNominaView();
         if (viewName === 'config') renderConfigView();
     }
 
@@ -5083,18 +5269,47 @@
     ========================================================================= */
 
 
+    function isCurrentUserAdmin() {
+        var u = getActiveCashier();
+        return !!(u && (u.role === 'Administrador' || u.username === 'admin'));
+    }
+
     function getCajaFilterValues() {
+        var u = getActiveCashier();
+        var todayISO = getBusinessDateISO(new Date());
+        var isAdmin = isCurrentUserAdmin();
+
+        // Para cajeros: siempre su propio turno activo de hoy, su almacén activo y su propio usuario (nadie puede ver/cerrar otro turno)
+        if (!isAdmin) {
+            return {
+                date: todayISO,
+                wh: Number(activeWh),
+                shift: Number(activeShift),
+                user: u ? u.name : 'all',
+                isHistoricalAudit: false
+            };
+        }
+
         var dInp = document.getElementById('caja-date-filter');
         var wSel = document.getElementById('caja-wh-filter');
         var sSel = document.getElementById('caja-shift-filter');
         var uSel = document.getElementById('caja-user-filter');
 
-        var dVal = dInp ? dInp.value : getBusinessDateISO(new Date());
-        var wVal = wSel ? Number(wSel.value) : activeWh;
-        var sVal = sSel ? Number(sSel.value) : activeShift;
-        var uVal = uSel ? uSel.value : 'all';
+        var dVal = (dInp && dInp.value) ? dInp.value : todayISO;
+        var wVal = (wSel && wSel.value) ? Number(wSel.value) : Number(activeWh);
+        var sVal = (sSel && sSel.value) ? Number(sSel.value) : Number(activeShift);
+        var uVal = (uSel && uSel.value) ? uSel.value : 'all';
 
-        return { date: dVal, wh: wVal, shift: sVal, user: uVal };
+        // Si el administrador filtra por una fecha pasada, otro almacén, otro turno o un usuario específico, es consulta/auditoría histórica
+        var isHist = (dVal !== todayISO) || (wVal !== Number(activeWh)) || (sVal !== Number(activeShift)) || (uVal !== 'all');
+
+        return {
+            date: dVal,
+            wh: wVal,
+            shift: sVal,
+            user: uVal,
+            isHistoricalAudit: isHist
+        };
     }
 
     function getActiveShiftSales() {
@@ -5104,8 +5319,11 @@
             if (Number(s.wh) !== Number(f.wh)) return false;
             if (s.status === 'ANULADA') return false;
             if (Number(s.shift || 1) !== Number(f.shift)) return false;
-            var sRun = s.shiftRun != null ? Number(s.shiftRun) : 1;
-            if (sRun !== curRun) return false;
+            // En consulta histórica de cierres anteriores mostramos todo lo del turno/fecha/usuario; en caja en vivo solo el ciclo abierto actual
+            if (!f.isHistoricalAudit) {
+                var sRun = s.shiftRun != null ? Number(s.shiftRun) : 1;
+                if (sRun !== curRun) return false;
+            }
             if (f.user !== 'all' && (s.cashier || '').toLowerCase() !== String(f.user).toLowerCase()) return false;
             var sISO = parseSaleISODate(s);
             if (f.date && sISO !== f.date) return false;
@@ -5121,9 +5339,14 @@
         return (arr || []).filter(function(item) {
             if (Number(item.wh) !== Number(f.wh)) return false;
             if (item.shift != null && Number(item.shift) !== Number(f.shift)) return false;
-            var iRun = item.shiftRun != null ? Number(item.shiftRun) : 1;
-            if (iRun !== curRun) return false;
-            if (f.user !== 'all' && item.cashier && String(item.cashier).toLowerCase() !== String(f.user).toLowerCase()) return false;
+            if (!f.isHistoricalAudit) {
+                var iRun = item.shiftRun != null ? Number(item.shiftRun) : 1;
+                if (iRun !== curRun) return false;
+            }
+            if (f.user !== 'all') {
+                var opUser = item.cashier || item.authorizedBy || '';
+                if (!opUser || String(opUser).toLowerCase() !== String(f.user).toLowerCase()) return false;
+            }
             var itemISO = parseRecordBusinessISODate(item);
             if (itemISO && itemISO !== targetISO) return false;
             return true;
@@ -5132,7 +5355,7 @@
 
     function getExpectedDrawerAmount() {
         var f = getCajaFilterValues();
-        var fund = Number((shiftsState[f.wh] && shiftsState[f.wh].fund) || 0);
+        var fund = f.isHistoricalAudit ? 0 : Number((shiftsState[f.wh] && shiftsState[f.wh].fund) || 0);
         var whSales = getActiveShiftSales();
         var cashSales = whSales.filter(function(s) { return s.method === 'Efectivo'; }).reduce(function(a, b) { return a + Number(b.total || 0); }, 0);
         var advCash = getActiveShiftOps(salaryAdvances).filter(function(a) { return a.method === 'Efectivo Caja'; }).reduce(function(a, b) { return a + Number(b.amount || 0); }, 0);
@@ -5143,32 +5366,48 @@
     }
 
     function renderCajaZ() {
+        var filterBarEl = document.getElementById('caja-admin-filter-bar');
+        var isAdmin = isCurrentUserAdmin();
+        if (filterBarEl) {
+            filterBarEl.style.display = isAdmin ? 'flex' : 'none';
+        }
+
         var dInp = document.getElementById('caja-date-filter');
         var wSel = document.getElementById('caja-wh-filter');
         var sSel = document.getElementById('caja-shift-filter');
         var uSel = document.getElementById('caja-user-filter');
 
         if (dInp && !dInp.value) dInp.value = getBusinessDateISO(new Date());
-        if (wSel && !wSel.dataset.init) {
+        if (wSel) {
             wSel.options[0].textContent = getWhName(1);
             wSel.options[1].textContent = getWhName(2);
-            wSel.value = String(activeWh);
-            wSel.dataset.init = '1';
+            if (!wSel.dataset.init) {
+                wSel.value = String(activeWh);
+                wSel.dataset.init = '1';
+            }
         }
         if (sSel && !sSel.dataset.init) {
             sSel.value = String(activeShift);
             sSel.dataset.init = '1';
         }
-        if (uSel && uSel.options.length <= 1) {
+        if (uSel) {
+            var prevU = uSel.value || 'all';
             uSel.innerHTML = '<option value="all">Todos los Usuarios</option>' + usersList.map(function(u) {
                 return '<option value="' + escHtml(u.name) + '">' + escHtml(u.name) + ' (@' + escHtml(u.username) + ')</option>';
             }).join('');
+            uSel.value = prevU;
+            if (uSel.value !== prevU) uSel.value = 'all';
         }
 
         var f = getCajaFilterValues();
         var shiftLabel = f.shift === 2 ? 'Turno 2 (Tarde)' : 'Turno 1 (Mañana)';
-        document.getElementById('caja-wh-subtitle').textContent = 'Almacén Filtrado: ' + getWhName(f.wh) + ' • ' + shiftLabel + (f.user !== 'all' ? (' • Usuario: ' + f.user) : '');
-        var fund = Number((shiftsState[f.wh] && shiftsState[f.wh].fund) || 0);
+        var modeBadge = f.isHistoricalAudit ? ' • 📋 CONSULTA HISTÓRICA' : ' • 🟢 TURNO ACTIVO';
+        document.getElementById('caja-wh-subtitle').textContent =
+            'Almacén: ' + getWhName(f.wh) + ' • ' + shiftLabel +
+            (f.user !== 'all' ? (' • Usuario: ' + f.user) : ' • Todos los Usuarios') +
+            ' • Fecha: ' + f.date + modeBadge;
+
+        var fund = f.isHistoricalAudit ? 0 : Number((shiftsState[f.wh] && shiftsState[f.wh].fund) || 0);
 
         var whSales = getActiveShiftSales();
         var cashSales = whSales.filter(function(s) { return s.method === 'Efectivo'; }).reduce(function(a, b) { return a + Number(b.total || 0); }, 0);
@@ -5336,6 +5575,7 @@
             cost: cost,
             total: total,
             supplier: supplier,
+            cashier: getActiveCashier().name,
             method: method,
             date: new Date().toLocaleDateString('es-DO'),
             time: new Date().toLocaleTimeString('es-DO', { hour: '2-digit', minute: '2-digit' })
@@ -5348,6 +5588,8 @@
     }
 
     function saveAdvanceRecord() {
+        var selStaffEl = document.getElementById('sel-adv-staff');
+        var staffId = selStaffEl && selStaffEl.value ? Number(selStaffEl.value) : null;
         var emp = (document.getElementById('inp-adv-emp').value || '').trim();
         var ced = (document.getElementById('inp-adv-cedula').value || '').trim();
         var amt = parseFloat(document.getElementById('inp-adv-amount').value || '0') || 0;
@@ -5355,16 +5597,26 @@
         var note = (document.getElementById('inp-adv-note').value || '').trim();
 
         if (!emp || amt <= 0) {
-            toast('⚠️ Escribe el nombre del empleado y un monto mayor a 0');
+            toast('⚠️ Selecciona o escribe el nombre del empleado y un monto mayor a 0');
             return;
         }
 
+        if (!staffId && staffList.length) {
+            var matchedEmp = staffList.find(function(st) {
+                return (ced && st.cedula && st.cedula.replace(/[^0-9]/g, '') === ced.replace(/[^0-9]/g, '')) ||
+                       (st.name.toLowerCase() === emp.toLowerCase());
+            });
+            if (matchedEmp) staffId = matchedEmp.id;
+        }
+
+        var nowAdv = new Date();
         var code = 'VALE-' + String(advSeq).padStart(4, '0');
         advSeq += 1;
         var u = getActiveCashier();
         var adv = {
-            id: 'ADV-' + Date.now(),
+            id: 'ADV-' + nowAdv.getTime(),
             code: code,
+            staffId: staffId,
             wh: activeWh,
             shift: activeShift,
             shiftRun: (shiftsState[activeWh] && shiftsState[activeWh].run) || 1,
@@ -5375,8 +5627,9 @@
             method: method,
             note: note,
             authorizedBy: u.name,
-            date: new Date().toLocaleDateString('es-DO'),
-            time: new Date().toLocaleTimeString('es-DO', { hour: '2-digit', minute: '2-digit' })
+            isoDate: getBusinessDateISO(nowAdv),
+            date: nowAdv.toLocaleDateString('es-DO'),
+            time: nowAdv.toLocaleTimeString('es-DO', { hour: '2-digit', minute: '2-digit' })
         };
 
         salaryAdvances.push(adv);
@@ -5389,6 +5642,9 @@
         document.getElementById('inp-adv-note').value = '';
         closeMod('modal-adelantos');
         renderCajaZ();
+        if (document.getElementById('view-nomina') && document.getElementById('view-nomina').classList.contains('active')) {
+            renderNominaView();
+        }
         openReceiptViewer('Vale de Adelanto de Sueldo 80mm - ' + code, '#1e3a8a', renderAdvance80HTML(adv));
         toast('✓ Adelanto ' + code + ' registrado');
     }
@@ -5406,6 +5662,7 @@
             shiftRun: (shiftsState[activeWh] && shiftsState[activeWh].run) || 1,
             type: type,
             desc: desc,
+            cashier: getActiveCashier().name,
             amount: Math.round(amt * 100) / 100,
             date: new Date().toLocaleDateString('es-DO'),
             time: new Date().toLocaleTimeString('es-DO', { hour: '2-digit', minute: '2-digit' })
@@ -5416,6 +5673,328 @@
         closeMod('modal-eventos');
         renderCajaZ();
         toast('✓ Eventualidad registrada');
+    }
+
+    /* =========================================================================
+       J0. MÓDULO PERSONAL & NÓMINA QUINCENAL (VINCULADO CON ADELANTOS DE CAJA)
+    ========================================================================= */
+    var lastNominaSummary = null;
+
+    function getCurrentQuincenaRange(refDateObj) {
+        var d = getBusinessDateObj(refDateObj || new Date());
+        var y = d.getFullYear();
+        var m = d.getMonth();
+        var day = d.getDate();
+        var start, end;
+        if (day <= 15) {
+            start = new Date(y, m, 1);
+            end = new Date(y, m, 15);
+        } else {
+            start = new Date(y, m, 16);
+            end = new Date(y, m + 1, 0);
+        }
+        return { startISO: toISODateLocal(start), endISO: toISODateLocal(end) };
+    }
+
+    function setNominaPresetRange(preset) {
+        var d = getBusinessDateObj(new Date());
+        var y = d.getFullYear();
+        var m = d.getMonth();
+        var start, end;
+        if (preset === 'q1') {
+            start = new Date(y, m, 1);
+            end = new Date(y, m, 15);
+        } else if (preset === 'q2') {
+            start = new Date(y, m, 16);
+            end = new Date(y, m + 1, 0);
+        } else {
+            end = new Date(d);
+            start = new Date(d);
+            start.setDate(d.getDate() - 14);
+        }
+        document.getElementById('nom-date-start').value = toISODateLocal(start);
+        document.getElementById('nom-date-end').value = toISODateLocal(end);
+
+        var pills = document.querySelectorAll('[data-action="nom-preset"]');
+        for (var i = 0; i < pills.length; i++) {
+            pills[i].classList.toggle('active', pills[i].getAttribute('data-preset') === preset);
+        }
+        renderNominaView();
+    }
+
+    function matchAdvanceToEmployee(adv, emp) {
+        if (!adv || !emp) return false;
+        if (adv.staffId != null && Number(adv.staffId) === Number(emp.id)) return true;
+        var advCed = String(adv.cedula || '').replace(/[^0-9]/g, '');
+        var empCed = String(emp.cedula || '').replace(/[^0-9]/g, '');
+        if (advCed.length >= 6 && empCed.length >= 6 && advCed === empCed) return true;
+        return String(adv.employee || '').trim().toLowerCase() === String(emp.name || '').trim().toLowerCase();
+    }
+
+    function getAdvancesInPeriod(startISO, endISO) {
+        return (salaryAdvances || []).filter(function(a) {
+            var aISO = parseRecordBusinessISODate(a);
+            if (startISO && aISO < startISO) return false;
+            if (endISO && aISO > endISO) return false;
+            return true;
+        });
+    }
+
+    function populateAdvanceStaffDropdown() {
+        var sel = document.getElementById('sel-adv-staff');
+        var infoEl = document.getElementById('adv-staff-quincena-info');
+        if (!sel) return;
+        sel.innerHTML = '<option value="">-- Escribir nombre manualmente abajo --</option>' +
+            (staffList || []).map(function(emp) {
+                return '<option value="' + emp.id + '">' + escHtml(emp.name) + ' • Céd: ' + escHtml(emp.cedula || 'N/A') + ' (Quincena: ' + fmtMoney(emp.biweeklyPay) + ')</option>';
+            }).join('');
+        sel.value = '';
+        if (infoEl) {
+            infoEl.style.display = 'none';
+            infoEl.textContent = '';
+        }
+    }
+
+    function updateAdvanceStaffPreview() {
+        var sel = document.getElementById('sel-adv-staff');
+        var infoEl = document.getElementById('adv-staff-quincena-info');
+        if (!sel || !infoEl) return;
+        var sid = Number(sel.value || 0);
+        if (!sid) {
+            infoEl.style.display = 'none';
+            return;
+        }
+        var emp = staffList.find(function(x) { return Number(x.id) === sid; });
+        if (!emp) return;
+        document.getElementById('inp-adv-emp').value = emp.name;
+        document.getElementById('inp-adv-cedula').value = emp.cedula || '';
+
+        var qRange = getCurrentQuincenaRange(new Date());
+        var qAdvs = getAdvancesInPeriod(qRange.startISO, qRange.endISO).filter(function(a) {
+            return matchAdvanceToEmployee(a, emp);
+        });
+        var usedAmt = qAdvs.reduce(function(acc, a) { return acc + Number(a.amount || 0); }, 0);
+        var availAmt = Math.round((Number(emp.biweeklyPay || 0) - usedAmt) * 100) / 100;
+
+        infoEl.style.display = 'block';
+        infoEl.style.color = availAmt < 0 ? 'var(--primary)' : '#15803d';
+        infoEl.textContent = 'Quincena (' + qRange.startISO + ' al ' + qRange.endISO + '): Pago ' + fmtMoney(emp.biweeklyPay) +
+            ' | Adelantos previos: ' + fmtMoney(usedAmt) + ' | Disponible: ' + fmtMoney(availAmt);
+    }
+
+    function resetNominaForm() {
+        document.getElementById('nom-form-title').textContent = '➕ Registrar Nuevo Empleado';
+        document.getElementById('nom-edit-id').value = '';
+        document.getElementById('nom-emp-name').value = '';
+        document.getElementById('nom-emp-cedula').value = '';
+        document.getElementById('nom-emp-phone').value = '';
+        document.getElementById('nom-emp-address').value = '';
+        document.getElementById('nom-emp-hiredate').value = toISODateLocal(new Date());
+        document.getElementById('nom-emp-pay').value = '';
+        var cBtn = document.getElementById('btn-nom-cancel-edit');
+        if (cBtn) cBtn.style.display = 'none';
+    }
+
+    function saveEmployeeRecord() {
+        var name = (document.getElementById('nom-emp-name').value || '').trim();
+        var cedula = (document.getElementById('nom-emp-cedula').value || '').trim();
+        var phone = (document.getElementById('nom-emp-phone').value || '').trim();
+        var address = (document.getElementById('nom-emp-address').value || '').trim();
+        var hireDate = (document.getElementById('nom-emp-hiredate').value || '').trim() || toISODateLocal(new Date());
+        var biweeklyPay = parseFloat(document.getElementById('nom-emp-pay').value || '0') || 0;
+
+        if (!name || !cedula || biweeklyPay <= 0) {
+            toast('⚠️ Completa Nombre, # Cédula y Pago x Quincena mayor a 0');
+            return;
+        }
+
+        var editId = Number(document.getElementById('nom-edit-id').value || 0);
+        var empObj = {
+            id: editId || Date.now(),
+            name: name,
+            cedula: cedula,
+            phone: phone,
+            address: address,
+            hireDate: hireDate,
+            biweeklyPay: Math.round(biweeklyPay * 100) / 100
+        };
+
+        if (editId) {
+            var idx = staffList.findIndex(function(x) { return Number(x.id) === editId; });
+            if (idx !== -1) staffList[idx] = empObj;
+        } else {
+            staffList.push(empObj);
+        }
+
+        saveData('ew_staff_v1', staffList);
+        resetNominaForm();
+        renderNominaView();
+        toast(editId ? '✓ Datos del empleado actualizados' : '✓ Empleado registrado en nómina');
+    }
+
+    function renderNominaView() {
+        var sInp = document.getElementById('nom-date-start');
+        var eInp = document.getElementById('nom-date-end');
+        var hInp = document.getElementById('nom-emp-hiredate');
+        if (hInp && !hInp.value) hInp.value = toISODateLocal(new Date());
+
+        if (!sInp.value || !eInp.value) {
+            var defQ = getCurrentQuincenaRange(new Date());
+            if (!sInp.value) sInp.value = defQ.startISO;
+            if (!eInp.value) eInp.value = defQ.endISO;
+        }
+
+        var startStr = sInp.value;
+        var endStr = eInp.value;
+
+        var empSel = document.getElementById('nom-emp-filter');
+        var prevEmp = empSel ? (empSel.value || 'all') : 'all';
+        if (empSel) {
+            empSel.innerHTML = '<option value="all">Todo el Personal Activo (' + staffList.length + ')</option>' +
+                staffList.map(function(emp) {
+                    return '<option value="' + emp.id + '">' + escHtml(emp.name) + ' (' + escHtml(emp.cedula) + ')</option>';
+                }).join('');
+            empSel.value = prevEmp;
+            if (empSel.value !== prevEmp) empSel.value = 'all';
+        }
+        var empFilterVal = empSel ? empSel.value : 'all';
+
+        var periodAdvs = getAdvancesInPeriod(startStr, endStr);
+        var filteredStaff = staffList.filter(function(emp) {
+            return empFilterVal === 'all' || String(emp.id) === String(empFilterVal);
+        });
+
+        var totalGross = 0;
+        var totalAdvDeducted = 0;
+        var totalNet = 0;
+        var payrollRows = [];
+
+        filteredStaff.forEach(function(emp) {
+            var gross = Number(emp.biweeklyPay || 0);
+            var empAdvs = periodAdvs.filter(function(a) { return matchAdvanceToEmployee(a, emp); });
+            var advSum = Math.round(empAdvs.reduce(function(acc, a) { return acc + Number(a.amount || 0); }, 0) * 100) / 100;
+            var net = Math.round((gross - advSum) * 100) / 100;
+
+            totalGross += gross;
+            totalAdvDeducted += advSum;
+            totalNet += net;
+
+            payrollRows.push({
+                emp: emp,
+                gross: gross,
+                advCount: empAdvs.length,
+                advSum: advSum,
+                net: net
+            });
+        });
+
+        document.getElementById('nom-kpi-count').textContent = String(filteredStaff.length);
+        document.getElementById('nom-kpi-gross').textContent = fmtMoney(totalGross);
+        document.getElementById('nom-kpi-advances').textContent = '-' + fmtMoney(totalAdvDeducted);
+        document.getElementById('nom-kpi-adv-cnt').textContent = periodAdvs.length + ' vale(s) en el período';
+        document.getElementById('nom-kpi-net').textContent = fmtMoney(totalNet);
+        document.getElementById('nom-period-lbl').textContent = startStr + ' al ' + endStr;
+        document.getElementById('nom-table-range-lbl').textContent = 'Quincena: ' + startStr + ' al ' + endStr;
+
+        var tb = document.getElementById('nom-tbody');
+        if (!payrollRows.length) {
+            tb.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:24px;color:#64748b;font-weight:800;">Aún no hay personal registrado. Usa el formulario de la izquierda para agregar empleados.</td></tr>';
+        } else {
+            tb.innerHTML = payrollRows.map(function(row) {
+                var e = row.emp;
+                var netCol = row.net < 0 ? 'var(--primary)' : 'var(--success)';
+                return '<tr>' +
+                    '<td><div style="font-weight:900;">' + escHtml(e.name) + '</div><div style="font-size:0.72rem;color:var(--muted);">' + escHtml(e.address || 'Sin dirección') + '</div></td>' +
+                    '<td><div style="font-weight:800;">🪪 ' + escHtml(e.cedula) + '</div><div style="font-size:0.74rem;color:var(--info);font-weight:800;">📞 ' + escHtml(e.phone || '-') + '</div></td>' +
+                    '<td style="font-size:0.78rem;font-weight:800;">' + escHtml(e.hireDate || '-') + '</td>' +
+                    '<td style="font-weight:900;color:var(--info);">' + fmtMoney(row.gross) + '</td>' +
+                    '<td style="font-weight:900;color:var(--primary);">-' + fmtMoney(row.advSum) + ' <span style="font-size:0.7rem;color:var(--muted);">(' + row.advCount + ')</span></td>' +
+                    '<td style="font-weight:900;font-size:0.92rem;color:' + netCol + ';">' + fmtMoney(row.net) + '</td>' +
+                    '<td style="text-align:center;white-space:nowrap;">' +
+                        '<button type="button" class="tab-btn" style="height:30px;padding:0 8px;background:#dbeafe;border-color:var(--info);color:#1e40af;" data-action="nom-quick-adv" data-id="' + e.id + '" title="Registrar Adelanto de Sueldo">💸</button> ' +
+                        '<button type="button" class="tab-btn" style="height:30px;padding:0 8px;" data-action="nom-print-emp" data-id="' + e.id + '" title="Imprimir Volante Pago Quincenal 80mm">🖨️</button> ' +
+                        '<button type="button" class="tab-btn" style="height:30px;padding:0 8px;" data-action="nom-edit-emp" data-id="' + e.id + '" title="Editar Empleado">✏️</button> ' +
+                        '<button type="button" class="btn-cancel" style="height:30px;padding:0 8px;" data-action="nom-del-emp" data-id="' + e.id + '" title="Eliminar">✕</button>' +
+                    '</td>' +
+                '</tr>';
+            }).join('');
+        }
+
+        var visibleAdvs = periodAdvs.filter(function(a) {
+            if (empFilterVal === 'all') return true;
+            var targetEmp = staffList.find(function(x) { return String(x.id) === String(empFilterVal); });
+            return targetEmp ? matchAdvanceToEmployee(a, targetEmp) : false;
+        });
+
+        document.getElementById('nom-adv-detail-summary').textContent = visibleAdvs.length + ' vale(s) de adelanto en este período';
+        var advTb = document.getElementById('nom-advances-tbody');
+        if (!visibleAdvs.length) {
+            advTb.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:18px;color:#64748b;">No hay adelantos de sueldo registrados en las fechas seleccionadas</td></tr>';
+        } else {
+            advTb.innerHTML = visibleAdvs.slice().reverse().map(function(a) {
+                return '<tr>' +
+                    '<td style="font-weight:900;color:var(--info);">' + escHtml(a.code) + '</td>' +
+                    '<td style="font-size:0.76rem;">' + escHtml(a.date + ' ' + a.time) + '</td>' +
+                    '<td style="font-weight:900;">' + escHtml(a.employee) + '</td>' +
+                    '<td>' + escHtml(a.cedula || '-') + '</td>' +
+                    '<td style="font-size:0.76rem;">' + escHtml(a.method) + '</td>' +
+                    '<td style="font-size:0.76rem;color:var(--muted);">' + escHtml(a.note || '-') + '</td>' +
+                    '<td style="font-weight:900;color:var(--primary);">-' + fmtMoney(a.amount) + '</td>' +
+                    '<td style="text-align:center;"><button type="button" class="tab-btn" style="height:28px;padding:0 8px;" data-action="reprint-adv" data-id="' + escHtml(a.id) + '">🖨️ Vale</button></td>' +
+                '</tr>';
+            }).join('');
+        }
+
+        lastNominaSummary = {
+            startStr: startStr,
+            endStr: endStr,
+            rows: payrollRows,
+            totalGross: totalGross,
+            totalAdvDeducted: totalAdvDeducted,
+            totalNet: totalNet
+        };
+    }
+
+    function renderPayrollSheet80HTML(summary, singleRow) {
+        var logo = '<img src="' + THERMAL_LOGO_URI + '" class="tk-logo" alt="EL WEY PICA POLLO">';
+        var list = singleRow ? [singleRow] : (summary.rows || []);
+        var title = singleRow ? 'VOLANTE DE PAGO QUINCENAL' : 'HOJA DE NÓMINA QUINCENAL';
+
+        var bodyRows = list.map(function(r) {
+            return '<div style="margin-bottom:7px;border-bottom:1px dashed #000;padding-bottom:5px;">' +
+                '<div style="font-weight:900;font-size:12.5px;">' + escHtml(r.emp.name) + '</div>' +
+                '<div>Cédula: ' + escHtml(r.emp.cedula) + ' | Tel: ' + escHtml(r.emp.phone || '-') + '</div>' +
+                '<div class="tk-row"><span>Pago Quincena:</span><span>' + fmtMoney(r.gross) + '</span></div>' +
+                '<div class="tk-row"><span>Adelantos (' + r.advCount + '):</span><span>-' + fmtMoney(r.advSum) + '</span></div>' +
+                '<div class="tk-row" style="font-weight:900;font-size:13px;margin-top:2px;"><span>NETO A PAGAR:</span><span>' + fmtMoney(r.net) + '</span></div>' +
+                (singleRow ? (
+                    '<div style="margin-top:28px;text-align:center;">' +
+                        '<div style="border-top:1.5px solid #000;width:86%;margin:0 auto;padding-top:3px;font-weight:900;">FIRMA RECIBIDO CONFORME</div>' +
+                    '</div>'
+                ) : '') +
+            '</div>';
+        }).join('');
+
+        var totBlock = singleRow ? '' : (
+            '<div class="tk-row"><span>Total Bruto Quincena:</span><span>' + fmtMoney(summary.totalGross) + '</span></div>' +
+            '<div class="tk-row"><span>Total Adelantos:</span><span>-' + fmtMoney(summary.totalAdvDeducted) + '</span></div>' +
+            '<div class="tk-row" style="font-size:14px;font-weight:900;margin-top:3px;"><span>TOTAL NETO NÓMINA:</span><span>' + fmtMoney(summary.totalNet) + '</span></div>' +
+            '<div class="tk-dash"></div>'
+        );
+
+        return '<div class="tk-c">' +
+                logo +
+                '<div style="font-size:15px;font-weight:900;">' + escHtml(bizSettings.bizName) + '</div>' +
+                '<div style="margin-top:4px;border:1.5px solid #000;padding:4px;font-weight:900;">' + title + '</div>' +
+            '</div>' +
+            '<div class="tk-dash"></div>' +
+            '<div><b>Período Quincena:</b> ' + escHtml(summary.startStr) + ' al ' + escHtml(summary.endStr) + '</div>' +
+            '<div><b>Fecha Emisión:</b> ' + new Date().toLocaleString('es-DO') + '</div>' +
+            '<div><b>Autorizado por:</b> ' + escHtml(getActiveCashier().name) + '</div>' +
+            '<div class="tk-dash"></div>' +
+            (bodyRows || '<div>Sin empleados en la lista</div>') +
+            totBlock +
+            '<div class="tk-c" style="font-size:10.5px;font-weight:bold;">Control de Personal &amp; Nómina • ' + escHtml(bizSettings.bizName) + '</div>';
     }
 
     /* =========================================================================
@@ -5459,12 +6038,23 @@
         var startStr = sInp.value;
         var endStr = eInp.value;
         var whF = document.getElementById('rep-wh-filter').value;
+        var uSel = document.getElementById('rep-user-filter');
+        if (uSel) {
+            var prevU = uSel.value || 'all';
+            uSel.innerHTML = '<option value="all">Todos los Usuarios</option>' + usersList.map(function(u) {
+                return '<option value="' + escHtml(u.name) + '">' + escHtml(u.name) + ' (@' + escHtml(u.username) + ')</option>';
+            }).join('');
+            uSel.value = prevU;
+            if (uSel.value !== prevU) uSel.value = 'all';
+        }
+        var userF = uSel ? uSel.value : 'all';
 
         var shiftF = document.getElementById('rep-shift-filter').value;
         var filteredSales = salesHistory.filter(function(s) {
             if (s.status === 'ANULADA') return false;
             if (whF !== 'all' && String(s.wh) !== whF) return false;
             if (shiftF !== 'all' && Number(s.shift || 1) !== Number(shiftF)) return false;
+            if (userF !== 'all' && (s.cashier || '').toLowerCase() !== String(userF).toLowerCase()) return false;
             var sISO = parseSaleISODate(s);
             if (startStr && sISO < startStr) return false;
             if (endStr && sISO > endStr) return false;
@@ -5530,7 +6120,7 @@
         var marginPct = grandSales > 0 ? ((netProfit / grandSales) * 100) : 0;
 
         document.getElementById('rep-range-subtitle').textContent =
-            'Período: ' + startStr + ' al ' + endStr + ' • Almacén: ' + (whF === 'all' ? 'Todos' : getWhShort(whF));
+            'Período: ' + startStr + ' al ' + endStr + ' • Almacén: ' + (whF === 'all' ? 'Todos' : getWhShort(whF)) + (userF !== 'all' ? (' • Cajero: ' + userF) : '');
 
         document.getElementById('rep-kpi-cash').textContent = fmtMoney(cashTotal);
         document.getElementById('rep-kpi-cash-cnt').textContent = cashCnt + ' factura(s)';
@@ -5658,6 +6248,7 @@
         var filteredDrawerLogs = (drawerOpenLogs || []).filter(function(l) {
             if (whF !== 'all' && String(l.wh) !== whF) return false;
             if (shiftF !== 'all' && Number(l.shift || 1) !== Number(shiftF)) return false;
+            if (userF !== 'all' && (l.cashier || '').toLowerCase() !== String(userF).toLowerCase()) return false;
             var lISO = parseRecordBusinessISODate(l);
             if (startStr && lISO < startStr) return false;
             if (endStr && lISO > endStr) return false;
@@ -5688,6 +6279,7 @@
             startStr: startStr,
             endStr: endStr,
             whLabel: whF === 'all' ? 'Todos los Almacenes' : getWhName(whF),
+            userLabel: userF === 'all' ? 'Todos los Usuarios' : userF,
             count: filteredSales.length,
             cashTotal: cashTotal,
             cashCnt: cashCnt,
@@ -5726,6 +6318,7 @@
             '<div><b>Desde:</b> ' + escHtml(rep.startStr) + '</div>' +
             '<div><b>Hasta:</b> ' + escHtml(rep.endStr) + '</div>' +
             '<div><b>Almacén:</b> ' + escHtml(rep.whLabel) + '</div>' +
+            '<div><b>Cajero Filtrado:</b> ' + escHtml(rep.userLabel || 'Todos') + '</div>' +
             '<div><b>Generado:</b> ' + new Date().toLocaleString('es-DO') + '</div>' +
             '<div><b>Usuario:</b> ' + escHtml(getActiveCashier().name) + '</div>' +
             '<div class="tk-dash"></div>' +
@@ -6342,7 +6935,7 @@
 
     function formatPermissionsShort(perms, u) {
         var list = Array.isArray(perms) && perms.length ? perms : ALL_MODULE_KEYS;
-        var mapNames = { ventas: 'Ventas', inventario: 'Inv.', productos: 'Prod.', historial: 'Hist.', caja: 'Caja', reportes: 'Rep.', conduce: 'Cond.', config: 'Conf.' };
+        var mapNames = { ventas: 'Ventas', inventario: 'Inv.', productos: 'Prod.', historial: 'Hist.', caja: 'Caja', reportes: 'Rep.', conduce: 'Cond.', nomina: 'Nóm.', config: 'Conf.' };
         var modTxt = (list.length === ALL_MODULE_KEYS.length) ? 'Todos (8)' : list.map(function(k) { return mapNames[k] || k; }).join(', ');
         var extras = [];
         if (u && Array.isArray(u.allowedCategories)) extras.push(u.allowedCategories.length + ' cat.');
@@ -6438,6 +7031,7 @@
             invLogs: invLogs,
             holdOrders: holdOrders,
             salaryAdvances: salaryAdvances,
+            staffList: staffList,
             productPurchases: productPurchases,
             cashEvents: cashEvents,
             conducesHistory: conducesHistory,
@@ -6454,7 +7048,15 @@
     function mergeSnapshotWithLocal(snap) {
         if (!snap || typeof snap !== 'object') return;
         if (snap.bizSettings) { bizSettings = snap.bizSettings; saveData('ew_biz_v2', bizSettings, true); }
-        if (Array.isArray(snap.usersList) && snap.usersList.length) { usersList = snap.usersList; saveData('ew_users_v4', usersList, true); }
+        if (Array.isArray(snap.usersList) && snap.usersList.length) {
+            usersList = snap.usersList;
+            usersList.forEach(function(u) {
+                if (u && (u.username === 'admin' || u.role === 'Administrador') && Array.isArray(u.permissions) && u.permissions.indexOf('nomina') === -1) {
+                    u.permissions.push('nomina');
+                }
+            });
+            saveData('ew_users_v4', usersList, true);
+        }
         if (Array.isArray(snap.categories) && snap.categories.length) { categories = snap.categories; saveData('ew_cats_v1', categories, true); }
         if (Array.isArray(snap.suppliersList)) { suppliersList = snap.suppliersList; saveData('ew_suppliers_v1', suppliersList, true); }
 
@@ -6473,6 +7075,10 @@
         if (Array.isArray(snap.holdOrders)) {
             holdOrders = mergeUniqueRecordsById(holdOrders, snap.holdOrders);
             saveData('ew_holds_v1', holdOrders, true);
+        }
+        if (Array.isArray(snap.staffList)) {
+            staffList = mergeUniqueRecordsById(staffList, snap.staffList);
+            saveData('ew_staff_v1', staffList, true);
         }
         if (Array.isArray(snap.salaryAdvances)) {
             salaryAdvances = mergeUniqueRecordsById(salaryAdvances, snap.salaryAdvances);
@@ -6513,7 +7119,15 @@
     function applySnapshot(snap, skipForceLogoutCheck) {
         if (!snap || typeof snap !== 'object') return;
         if (snap.bizSettings) { bizSettings = snap.bizSettings; saveData('ew_biz_v2', bizSettings, true); }
-        if (Array.isArray(snap.usersList) && snap.usersList.length) { usersList = snap.usersList; saveData('ew_users_v4', usersList, true); }
+        if (Array.isArray(snap.usersList) && snap.usersList.length) {
+            usersList = snap.usersList;
+            usersList.forEach(function(u) {
+                if (u && (u.username === 'admin' || u.role === 'Administrador') && Array.isArray(u.permissions) && u.permissions.indexOf('nomina') === -1) {
+                    u.permissions.push('nomina');
+                }
+            });
+            saveData('ew_users_v4', usersList, true);
+        }
         if (Array.isArray(snap.categories) && snap.categories.length) { categories = snap.categories; saveData('ew_cats_v1', categories, true); }
         if (Array.isArray(snap.suppliersList)) { suppliersList = snap.suppliersList; saveData('ew_suppliers_v1', suppliersList, true); }
         if (Array.isArray(snap.products) && snap.products.length) { products = snap.products; saveData('ew_products_v4', products, true); }
@@ -6524,6 +7138,10 @@
         if (Array.isArray(snap.invLogs)) {
             invLogs = mergeUniqueRecordsById(invLogs, snap.invLogs);
             saveData('ew_invlogs_v1', invLogs, true);
+        }
+        if (Array.isArray(snap.staffList)) {
+            staffList = mergeUniqueRecordsById(staffList, snap.staffList);
+            saveData('ew_staff_v1', staffList, true);
         }
         if (Array.isArray(snap.salaryAdvances)) {
             salaryAdvances = mergeUniqueRecordsById(salaryAdvances, snap.salaryAdvances);
@@ -6576,6 +7194,7 @@
                 if (activeViewEl.id === 'view-caja') renderCajaZ();
                 if (activeViewEl.id === 'view-reportes') renderReportsView();
                 if (activeViewEl.id === 'view-inventario') renderInventory();
+                if (activeViewEl.id === 'view-nomina') renderNominaView();
             }
         }
     }
@@ -6882,6 +7501,11 @@
                 closeMod('modal-shift');
                 toast('✓ Fondo inicial actualizado');
             } else if (act === 'open-close-z-modal') {
+                var fCheck = getCajaFilterValues();
+                if (fCheck.isHistoricalAudit) {
+                    toast('⚠️ Estás viendo una consulta histórica. Presiona "Hoy / Mi Caja Activa" para cerrar tu turno actual.');
+                    return;
+                }
                 var exp = getExpectedDrawerAmount();
                 document.getElementById('cz-expected-lbl').textContent = fmtMoney(exp);
                 document.getElementById('inp-cz-counted').value = String(exp);
@@ -6926,6 +7550,7 @@
                     toast('🔒 Cierre Z completado. Todos los valores quedaron en RD$ 0.00. Debe ingresar fondo inicial para volver a vender.');
                 }
             } else if (act === 'open-modal-adelantos') {
+                populateAdvanceStaffDropdown();
                 openMod('modal-adelantos');
             } else if (act === 'save-advance') {
                 saveAdvanceRecord();
@@ -6966,6 +7591,20 @@
                 }
                 renderCajaZ();
                 toast('✓ Movimiento eliminado');
+            } else if (act === 'caja-apply') {
+                renderCajaZ();
+                toast('🔍 Caja Z filtrada');
+            } else if (act === 'caja-preset-today') {
+                var dInpC = document.getElementById('caja-date-filter');
+                var wSelC = document.getElementById('caja-wh-filter');
+                var sSelC = document.getElementById('caja-shift-filter');
+                var uSelC = document.getElementById('caja-user-filter');
+                if (dInpC) dInpC.value = getBusinessDateISO(new Date());
+                if (wSelC) wSelC.value = String(activeWh);
+                if (sSelC) sSelC.value = String(activeShift);
+                if (uSelC) uSelC.value = 'all';
+                renderCajaZ();
+                toast('🟢 Mostrando Caja Z activa de hoy');
             } else if (act === 'rep-preset') {
                 setReportPresetRange(el.getAttribute('data-preset'));
             } else if (act === 'rep-apply') {
@@ -6983,6 +7622,61 @@
             } else if (act === 'cnd-remove-item') {
                 draftConduceItems.splice(Number(el.getAttribute('data-idx')), 1);
                 renderConduceItemsTable();
+            } else if (act === 'nom-preset') {
+                setNominaPresetRange(el.getAttribute('data-preset'));
+            } else if (act === 'nom-apply') {
+                var nPills = document.querySelectorAll('[data-action="nom-preset"]');
+                for (var npi = 0; npi < nPills.length; npi++) nPills[npi].classList.remove('active');
+                renderNominaView();
+                toast('👷 Nómina quincenal calculada');
+            } else if (act === 'nom-save-emp') {
+                saveEmployeeRecord();
+            } else if (act === 'nom-reset-form') {
+                resetNominaForm();
+            } else if (act === 'nom-edit-emp') {
+                var empEd = staffList.find(function(x) { return Number(x.id) === Number(el.getAttribute('data-id')); });
+                if (empEd) {
+                    document.getElementById('nom-form-title').textContent = '✏️ Editar Empleado';
+                    document.getElementById('nom-edit-id').value = String(empEd.id);
+                    document.getElementById('nom-emp-name').value = empEd.name;
+                    document.getElementById('nom-emp-cedula').value = empEd.cedula || '';
+                    document.getElementById('nom-emp-phone').value = empEd.phone || '';
+                    document.getElementById('nom-emp-address').value = empEd.address || '';
+                    document.getElementById('nom-emp-hiredate').value = empEd.hireDate || '';
+                    document.getElementById('nom-emp-pay').value = empEd.biweeklyPay || 0;
+                    var cBtn = document.getElementById('btn-nom-cancel-edit');
+                    if (cBtn) cBtn.style.display = 'inline-flex';
+                    toast('✏️ Editando: ' + empEd.name);
+                }
+            } else if (act === 'nom-del-emp') {
+                var delEmpId = Number(el.getAttribute('data-id'));
+                staffList = staffList.filter(function(x) { return Number(x.id) !== delEmpId; });
+                saveData('ew_staff_v1', staffList);
+                renderNominaView();
+                toast('🗑️ Empleado eliminado');
+            } else if (act === 'nom-quick-adv') {
+                populateAdvanceStaffDropdown();
+                var qEmpId = String(el.getAttribute('data-id'));
+                var selS = document.getElementById('sel-adv-staff');
+                if (selS) {
+                    selS.value = qEmpId;
+                    updateAdvanceStaffPreview();
+                }
+                openMod('modal-adelantos');
+            } else if (act === 'nom-print-sheet') {
+                renderNominaView();
+                if (lastNominaSummary) {
+                    openReceiptViewer('Hoja de Nómina Quincenal 80mm', '#18181b', renderPayrollSheet80HTML(lastNominaSummary, null));
+                }
+            } else if (act === 'nom-print-emp') {
+                renderNominaView();
+                var pEmpId = Number(el.getAttribute('data-id'));
+                if (lastNominaSummary && lastNominaSummary.rows) {
+                    var foundRow = lastNominaSummary.rows.find(function(r) { return Number(r.emp.id) === pEmpId; });
+                    if (foundRow) {
+                        openReceiptViewer('Volante Pago Quincenal - ' + foundRow.emp.name, '#15803d', renderPayrollSheet80HTML(lastNominaSummary, foundRow));
+                    }
+                }
             } else if (act === 'cnd-reset-form') {
                 draftConduceItems = [];
                 document.getElementById('cnd-sender').value = getActiveCashier().name;
@@ -7659,6 +8353,15 @@
     /* Listeners de Reportes */
     document.getElementById('rep-wh-filter').addEventListener('change', renderReportsView);
     document.getElementById('rep-shift-filter').addEventListener('change', renderReportsView);
+    document.getElementById('rep-user-filter').addEventListener('change', renderReportsView);
+    document.getElementById('caja-date-filter').addEventListener('change', renderCajaZ);
+    document.getElementById('caja-wh-filter').addEventListener('change', renderCajaZ);
+    document.getElementById('caja-shift-filter').addEventListener('change', renderCajaZ);
+    document.getElementById('caja-user-filter').addEventListener('change', renderCajaZ);
+    document.getElementById('nom-date-start').addEventListener('change', renderNominaView);
+    document.getElementById('nom-date-end').addEventListener('change', renderNominaView);
+    document.getElementById('nom-emp-filter').addEventListener('change', renderNominaView);
+    document.getElementById('sel-adv-staff').addEventListener('change', updateAdvanceStaffPreview);
 
     /* Listeners del Módulo Conduce */
     document.getElementById('cnd-from-wh').addEventListener('change', function() {
