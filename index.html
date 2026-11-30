@@ -6013,7 +6013,7 @@ id="view-config" class="view-section">
         };
     }
 
-
+    
     function renderNominaHistoryTable() {
         var tb = document.getElementById('nom-history-tbody');
         var sumEl = document.getElementById('nom-history-summary');
@@ -6069,7 +6069,7 @@ id="view-config" class="view-section">
         toast('✓ ¡Nómina pagada y guardada en el historial con éxito!');
     }
 
-        function renderPayrollSheet80HTML(summary, singleRow) {
+    function renderPayrollSheet80HTML(summary, singleRow) {
         var logo = '<img src="' + THERMAL_LOGO_URI + '" class="tk-logo" alt="EL WEY PICA POLLO">';
         var list = singleRow ? [singleRow] : (summary.rows || []);
         var title = singleRow ? 'VOLANTE DE PAGO QUINCENAL' : 'HOJA DE NÓMINA QUINCENAL';
@@ -7195,10 +7195,6 @@ id="view-config" class="view-section">
             staffList = mergeUniqueRecordsById(staffList, snap.staffList);
             saveData('ew_staff_v1', staffList, true);
         }
-        if (Array.isArray(snap.payrollHistory)) {
-            payrollHistory = mergeUniqueRecordsById(payrollHistory, snap.payrollHistory);
-            saveData('ew_payroll_history_v1', payrollHistory, true);
-        }
         if (Array.isArray(snap.salaryAdvances)) {
             salaryAdvances = mergeUniqueRecordsById(salaryAdvances, snap.salaryAdvances);
             saveData('ew_advances_v1', salaryAdvances, true);
@@ -7261,10 +7257,6 @@ id="view-config" class="view-section">
         if (Array.isArray(snap.staffList)) {
             staffList = mergeUniqueRecordsById(staffList, snap.staffList);
             saveData('ew_staff_v1', staffList, true);
-        }
-        if (Array.isArray(snap.payrollHistory)) {
-            payrollHistory = mergeUniqueRecordsById(payrollHistory, snap.payrollHistory);
-            saveData('ew_payroll_history_v1', payrollHistory, true);
         }
         if (Array.isArray(snap.salaryAdvances)) {
             salaryAdvances = mergeUniqueRecordsById(salaryAdvances, snap.salaryAdvances);
@@ -7745,14 +7737,6 @@ id="view-config" class="view-section">
             } else if (act === 'cnd-remove-item') {
                 draftConduceItems.splice(Number(el.getAttribute('data-idx')), 1);
                 renderConduceItemsTable();
-            } else if (act === 'nom-toggle-reg') {
-                var layoutEl = document.getElementById('nom-main-layout');
-                if (layoutEl) layoutEl.classList.toggle('show-reg');
-            } else if (act === 'nom-pay-payroll') {
-                payCurrentPayroll();
-            } else if (act === 'reprint-payroll-pay') {
-                var payObj = payrollHistory.find(function(x) { return x.id === el.getAttribute('data-id'); });
-                if (payObj) openReceiptViewer('Comprobante Pago Nómina 80mm - ' + payObj.code, '#15803d', renderPayrollSheet80HTML(payObj, null));
             } else if (act === 'nom-preset') {
                 setNominaPresetRange(el.getAttribute('data-preset'));
             } else if (act === 'nom-apply') {
