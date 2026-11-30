@@ -1700,33 +1700,59 @@
         .nom-layout {
             display: grid;
             grid-template-columns: 0px minmax(0, 1fr);
-            gap: 12px;
-            transition: grid-template-columns 0.25s ease;
+            gap: 0px;
+            transition: grid-template-columns 0.25s ease, gap 0.25s ease;
             position: relative;
         }
         .nom-layout.show-reg {
-            grid-template-columns: minmax(310px, 380px) minmax(0, 1fr);
+            grid-template-columns: minmax(310px, 370px) minmax(0, 1fr);
+            gap: 14px;
+        }
+        .nom-reg-col {
+            position: relative;
+            min-width: 0;
         }
         .nom-reg-sidebar {
             overflow: hidden;
-            transition: all 0.25s ease;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.2s ease;
+        }
+        .nom-layout.show-reg .nom-reg-sidebar {
+            opacity: 1;
+            pointer-events: auto;
         }
         .btn-reg-toggle-tab {
-            position: absolute;
-            left: -38px;
-            top: 14px;
-            writing-mode: vertical-lr;
-            transform: rotate(180deg);
-            background: var(--primary);
+            position: fixed;
+            left: 0;
+            top: 46%;
+            transform: translateY(-50%);
+            writing-mode: vertical-rl;
+            text-orientation: mixed;
+            background: linear-gradient(180deg, #dc2626 0%, #991b1b 100%);
             color: #ffffff;
-            border: none;
-            padding: 8px 10px;
-            border-radius: 6px 0 0 6px;
-            font-size: 0.76rem;
+            border: 2px solid #fde047;
+            border-left: none;
+            padding: 14px 8px;
+            border-radius: 0 12px 12px 0;
+            font-size: 0.84rem;
             font-weight: 900;
+            letter-spacing: 0.5px;
             cursor: pointer;
-            z-index: 10;
-            box-shadow: -2px 2px 8px rgba(0,0,0,0.2);
+            z-index: 80;
+            box-shadow: 3px 4px 14px rgba(0, 0, 0, 0.35);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+        }
+        #view-nomina.active .btn-reg-toggle-tab {
+            display: flex;
+        }
+        @media (max-width: 820px) {
+            .nom-layout.show-reg {
+                grid-template-columns: 1fr;
+            }
         }
 </style>
 </head>
@@ -2568,17 +2594,19 @@
          VISTA 5C: PERSONAL & NÓMINA QUINCENAL (👷 Personal & Nómina)
     ================================================================== -->
     <div id="view-nomina" class="view-section">
+        <button type="button" id="btn-nom-reg-tab" class="btn-reg-toggle-tab" data-action="nom-toggle-reg" title="Mostrar u ocultar formulario de registro">📌 Registro</button>
         <div class="page-wrap">
             <div class="page-head">
                 <div>
                     <h2>👷 Personal &amp; Nómina Quincenal</h2>
                     <div style="font-size:0.8rem;font-weight:700;color:var(--muted);margin-top:3px;">
-                        Registro de empleados, control de quincenas con calendario, pagos y descuento de adelantos de sueldo
+                        Registro de empleados, control de quincenas con calendario, pagos y descuento automático de adelantos de sueldo
                     </div>
                 </div>
                 <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    <button type="button" class="tab-btn" style="background:#fee2e2;border-color:#dc2626;color:#991b1b;" data-action="nom-toggle-reg">📌 Registro Personal</button>
                     <button type="button" class="tab-btn" style="background:#dbeafe;border-color:var(--info);color:#1e40af;" data-action="open-modal-adelantos">💸 Registrar Adelanto en Caja</button>
-                    <button type="button" class="btn-primary-green" style="background:var(--success);color:#ffffff;" data-action="nom-pay-payroll">💰 Pagar Nómina del Período</button>
+                    <button type="button" class="btn-primary-green" style="background:var(--success);color:#ffffff;" data-action="nom-pay-payroll">💰 Pagar Nómina</button>
                     <button type="button" class="btn-cobrar" style="height:38px;padding:0 14px;font-size:0.82rem;" data-action="nom-print-sheet">🖨️ Hoja de Nómina (80mm)</button>
                 </div>
             </div>
@@ -2625,7 +2653,7 @@
                 <div class="stat-card">
                     <div class="stat-lbl">💸 Adelantos Descontados</div>
                     <div id="nom-kpi-advances" class="stat-val" style="color:var(--primary);">RD$ 0.00</div>
-                    <div class="stat-sub">0 vales en el período</div>
+                    <div id="nom-kpi-adv-cnt" class="stat-sub">0 vales en el período</div>
                 </div>
                 <div class="stat-card" style="border:2px solid var(--success);background:#f0fdf4;">
                     <div class="stat-lbl" style="color:#166534;">✅ Neto a Pagar en Quincena</div>
@@ -2634,13 +2662,15 @@
                 </div>
             </div>
 
-            <!-- Layout con Pestaña Roja lateral "Registro" colapsable -->
-            <div id="nom-main-layout" class="nom-layout" style="margin-bottom: 14px;">
-                <div style="position:relative;">
-                    <button type="button" class="btn-reg-toggle-tab" data-action="nom-toggle-reg">📌 Registro</button>
+            <!-- Formulario Registro de Personal (Oculto por defecto con pestaña roja "Registro") + Tabla de Liquidación -->
+            <div id="nom-main-layout" class="nom-layout" style="align-items: start; margin-bottom: 14px;">
+                <div class="nom-reg-col">
                     <div class="nom-reg-sidebar">
                         <div class="cfg-card">
-                            <h3 id="nom-form-title">➕ Registrar Nuevo Empleado</h3>
+                            <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #f1f5f9;padding-bottom:8px;">
+                                <h3 id="nom-form-title" style="border:none;padding:0;margin:0;">➕ Registrar Nuevo Empleado</h3>
+                                <button type="button" class="tab-btn" style="height:28px;padding:0 8px;font-size:0.72rem;" data-action="nom-toggle-reg">✕ Ocultar</button>
+                            </div>
                             <input type="hidden" id="nom-edit-id">
                             <div class="fld">
                                 <label>Nombre Completo *</label>
@@ -2681,7 +2711,10 @@
                 <div class="card-table">
                     <div style="padding:12px 14px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
                         <h3 style="font-size:0.95rem;font-weight:900;color:var(--text);">📋 Liquidación de Nómina Quincenal (Sueldo vs Adelantos)</h3>
-                        <span id="nom-table-range-lbl" style="font-size:0.78rem;font-weight:800;color:var(--info);">Período activo</span>
+                        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                            <span id="nom-table-range-lbl" style="font-size:0.78rem;font-weight:800;color:var(--info);">Período activo</span>
+                            <button type="button" class="btn-primary-green" style="height:32px;padding:0 12px;font-size:0.76rem;" data-action="nom-pay-payroll">💰 Pagar Toda la Nómina</button>
+                        </div>
                     </div>
                     <table class="tbl">
                         <thead>
@@ -2736,7 +2769,7 @@
                             <th>FECHA / HORA</th>
                             <th>PERÍODO QUINCENA</th>
                             <th>AUTORIZADO POR</th>
-                            <th>EMPLEADOS</th>
+                            <th>EMPLEADO(S)</th>
                             <th>TOTAL NETO PAGADO</th>
                             <th style="text-align:center;">RECIBO</th>
                         </tr>
@@ -2746,7 +2779,11 @@
             </div>
         </div>
     </div>
-id="view-config" class="view-section">
+
+<!-- =================================================================
+         VISTA 6: CONFIGURACIÓN, USUARIOS CON PERMISOS POR MÓDULO Y NUBE (⚙️ Configuración)
+    ================================================================== -->
+    <div id="view-config" class="view-section">
         <div class="page-wrap">
             <div class="page-head">
                 <h2>⚙️ Configuración del Negocio, Usuarios, Permisos de Módulos y Nube</h2>
@@ -5968,6 +6005,7 @@ id="view-config" class="view-section">
                     '<td style="font-weight:900;color:var(--primary);">-' + fmtMoney(row.advSum) + ' <span style="font-size:0.7rem;color:var(--muted);">(' + row.advCount + ')</span></td>' +
                     '<td style="font-weight:900;font-size:0.92rem;color:' + netCol + ';">' + fmtMoney(row.net) + '</td>' +
                     '<td style="text-align:center;white-space:nowrap;">' +
+                        '<button type="button" class="btn-primary-green" style="height:30px;padding:0 9px;font-size:0.74rem;" data-action="nom-pay-emp" data-id="' + e.id + '" title="Pagar Nómina a este Empleado">💰 Pagar</button> ' +
                         '<button type="button" class="tab-btn" style="height:30px;padding:0 8px;background:#dbeafe;border-color:var(--info);color:#1e40af;" data-action="nom-quick-adv" data-id="' + e.id + '" title="Registrar Adelanto de Sueldo">💸</button> ' +
                         '<button type="button" class="tab-btn" style="height:30px;padding:0 8px;" data-action="nom-print-emp" data-id="' + e.id + '" title="Imprimir Volante Pago Quincenal 80mm">🖨️</button> ' +
                         '<button type="button" class="tab-btn" style="height:30px;padding:0 8px;" data-action="nom-edit-emp" data-id="' + e.id + '" title="Editar Empleado">✏️</button> ' +
@@ -6019,30 +6057,45 @@ id="view-config" class="view-section">
         var sumEl = document.getElementById('nom-history-summary');
         if (!tb) return;
         if (sumEl) sumEl.textContent = (payrollHistory || []).length + ' pago(s) registrados';
-        if (!payrollHistory.length) {
+        if (!payrollHistory || !payrollHistory.length) {
             tb.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:18px;color:#64748b;">No hay pagos de nómina registrados anteriormente</td></tr>';
             return;
         }
         tb.innerHTML = payrollHistory.slice().reverse().map(function(p) {
+            var empLabel = p.rows && p.rows.length === 1
+                ? escHtml(p.rows[0].emp.name)
+                : ((p.rows ? p.rows.length : 0) + ' empleado(s)');
             return '<tr>' +
                 '<td style="font-weight:900;color:var(--success);">' + escHtml(p.code) + '</td>' +
                 '<td style="font-size:0.75rem;">' + escHtml(p.date + ' ' + p.time) + '</td>' +
                 '<td style="font-size:0.78rem;font-weight:800;">' + escHtml(p.startStr) + ' al ' + escHtml(p.endStr) + '</td>' +
                 '<td style="font-weight:800;">' + escHtml(p.cashier) + '</td>' +
-                '<td style="text-align:center;font-weight:900;">' + p.rows.length + ' emp.</td>' +
+                '<td style="font-weight:800;">' + empLabel + '</td>' +
                 '<td style="font-weight:900;color:var(--success);">' + fmtMoney(p.totalNet) + '</td>' +
                 '<td style="text-align:center;"><button type="button" class="tab-btn" style="height:30px;padding:0 9px;" data-action="reprint-payroll-pay" data-id="' + escHtml(p.id) + '">🖨️ Recibo</button></td>' +
             '</tr>';
         }).join('');
     }
 
-    function payCurrentPayroll() {
-        if (!lastNominaSummary || !Array.isArray(lastNominaSummary.rows) || !lastNominaSummary.rows.length) {
-            toast('⚠️ Primero calcula la quincena arriba');
+    function executePayrollPayout(rowsToPay, startStr, endStr) {
+        if (!rowsToPay || !rowsToPay.length) {
+            toast('⚠️ No hay empleados seleccionados para pagar');
             return;
         }
-        var totalNetToPay = lastNominaSummary.totalNet;
-        var confirmMsg = '¿Confirmas el pago de la nómina del período (' + lastNominaSummary.startStr + ' al ' + lastNominaSummary.endStr + ') por un Neto Total de ' + fmtMoney(totalNetToPay) + '?';
+        var totalGross = 0;
+        var totalAdv = 0;
+        var totalNet = 0;
+        rowsToPay.forEach(function(r) {
+            totalGross += Number(r.gross || 0);
+            totalAdv += Number(r.advSum || 0);
+            totalNet += Number(r.net || 0);
+        });
+        totalGross = Math.round(totalGross * 100) / 100;
+        totalAdv = Math.round(totalAdv * 100) / 100;
+        totalNet = Math.round(totalNet * 100) / 100;
+
+        var descTarget = rowsToPay.length === 1 ? ('a ' + rowsToPay[0].emp.name) : ('de ' + rowsToPay.length + ' empleado(s)');
+        var confirmMsg = '¿Confirmas registrar el pago de nómina ' + descTarget + ' del período (' + startStr + ' al ' + endStr + ') por un Neto Total de ' + fmtMoney(totalNet) + '?';
         if (!confirm(confirmMsg)) return;
 
         var payCode = 'NOM-' + Date.now().toString().slice(-6);
@@ -6050,23 +6103,44 @@ id="view-config" class="view-section">
         var payoutObj = {
             id: 'PAY-' + nowObj.getTime(),
             code: payCode,
-            startStr: lastNominaSummary.startStr,
-            endStr: lastNominaSummary.endStr,
+            startStr: startStr,
+            endStr: endStr,
             cashier: getActiveCashier().name,
-            totalGross: lastNominaSummary.totalGross,
-            totalAdvDeducted: lastNominaSummary.totalAdvDeducted,
-            totalNet: totalNetToPay,
+            totalGross: totalGross,
+            totalAdvDeducted: totalAdv,
+            totalNet: totalNet,
             date: nowObj.toLocaleDateString('es-DO'),
             time: nowObj.toLocaleTimeString('es-DO', { hour: '2-digit', minute: '2-digit' }),
-            rows: JSON.parse(JSON.stringify(lastNominaSummary.rows))
+            rows: JSON.parse(JSON.stringify(rowsToPay))
         };
 
         payrollHistory.push(payoutObj);
         saveData('ew_payroll_history_v1', payrollHistory);
         renderNominaView();
         renderNominaHistoryTable();
-        openReceiptViewer('Comprobante de Pago de Nómina 80mm - ' + payCode, '#15803d', renderPayrollSheet80HTML(payoutObj, null));
-        toast('✓ ¡Nómina pagada y guardada en el historial con éxito!');
+        var singleR = payoutObj.rows.length === 1 ? payoutObj.rows[0] : null;
+        openReceiptViewer('Comprobante de Pago de Nómina 80mm - ' + payCode, '#15803d', renderPayrollSheet80HTML(payoutObj, singleR));
+        toast('✓ Pago de nómina ' + payCode + ' guardado en el historial');
+    }
+
+    function payCurrentPayroll() {
+        renderNominaView();
+        if (!lastNominaSummary || !Array.isArray(lastNominaSummary.rows) || !lastNominaSummary.rows.length) {
+            toast('⚠️ No hay empleados registrados en este período');
+            return;
+        }
+        executePayrollPayout(lastNominaSummary.rows, lastNominaSummary.startStr, lastNominaSummary.endStr);
+    }
+
+    function paySingleEmployeePayroll(empId) {
+        renderNominaView();
+        if (!lastNominaSummary || !Array.isArray(lastNominaSummary.rows)) return;
+        var found = lastNominaSummary.rows.find(function(r) { return Number(r.emp.id) === Number(empId); });
+        if (!found) {
+            toast('⚠️ Empleado no encontrado en el período');
+            return;
+        }
+        executePayrollPayout([found], lastNominaSummary.startStr, lastNominaSummary.endStr);
     }
 
     function renderPayrollSheet80HTML(summary, singleRow) {
@@ -7195,6 +7269,10 @@ id="view-config" class="view-section">
             staffList = mergeUniqueRecordsById(staffList, snap.staffList);
             saveData('ew_staff_v1', staffList, true);
         }
+        if (Array.isArray(snap.payrollHistory)) {
+            payrollHistory = mergeUniqueRecordsById(payrollHistory, snap.payrollHistory);
+            saveData('ew_payroll_history_v1', payrollHistory, true);
+        }
         if (Array.isArray(snap.salaryAdvances)) {
             salaryAdvances = mergeUniqueRecordsById(salaryAdvances, snap.salaryAdvances);
             saveData('ew_advances_v1', salaryAdvances, true);
@@ -7257,6 +7335,10 @@ id="view-config" class="view-section">
         if (Array.isArray(snap.staffList)) {
             staffList = mergeUniqueRecordsById(staffList, snap.staffList);
             saveData('ew_staff_v1', staffList, true);
+        }
+        if (Array.isArray(snap.payrollHistory)) {
+            payrollHistory = mergeUniqueRecordsById(payrollHistory, snap.payrollHistory);
+            saveData('ew_payroll_history_v1', payrollHistory, true);
         }
         if (Array.isArray(snap.salaryAdvances)) {
             salaryAdvances = mergeUniqueRecordsById(salaryAdvances, snap.salaryAdvances);
@@ -7748,9 +7830,24 @@ id="view-config" class="view-section">
                 saveEmployeeRecord();
             } else if (act === 'nom-reset-form') {
                 resetNominaForm();
+            } else if (act === 'nom-toggle-reg') {
+                var layoutEl = document.getElementById('nom-main-layout');
+                if (layoutEl) layoutEl.classList.toggle('show-reg');
+            } else if (act === 'nom-pay-payroll') {
+                payCurrentPayroll();
+            } else if (act === 'nom-pay-emp') {
+                paySingleEmployeePayroll(Number(el.getAttribute('data-id')));
+            } else if (act === 'reprint-payroll-pay') {
+                var payObj = payrollHistory.find(function(x) { return x.id === el.getAttribute('data-id'); });
+                if (payObj) {
+                    var sRow = (payObj.rows && payObj.rows.length === 1) ? payObj.rows[0] : null;
+                    openReceiptViewer('Comprobante Pago Nómina 80mm - ' + payObj.code, '#15803d', renderPayrollSheet80HTML(payObj, sRow));
+                }
             } else if (act === 'nom-edit-emp') {
                 var empEd = staffList.find(function(x) { return Number(x.id) === Number(el.getAttribute('data-id')); });
                 if (empEd) {
+                    var layoutEl2 = document.getElementById('nom-main-layout');
+                    if (layoutEl2 && !layoutEl2.classList.contains('show-reg')) layoutEl2.classList.add('show-reg');
                     document.getElementById('nom-form-title').textContent = '✏️ Editar Empleado';
                     document.getElementById('nom-edit-id').value = String(empEd.id);
                     document.getElementById('nom-emp-name').value = empEd.name;
