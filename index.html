@@ -3493,62 +3493,50 @@
 <div id="toast-msg"></div>
 
 <!-- =====================================================================
-4. CONEXIÓN AUTOMÁTICA A FIREBASE FIRESTORE (el-wey-pica-pollo)
-   PROTECCIÓN TOTAL CONTRA BORRADO DE DATOS CAPTURED LOCALMENTE
+4. <!-- =====================================================================
+4. CONEXIÓN A SUPABASE (MODO OFFLINE-FIRST + TIEMPO REAL)
 ====================================================================== -->
 <script type="module">
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-    import { getFirestore, doc, getDoc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js/+esm";
 
-    const DEFAULT_FB = {
-        apiKey: "AIzaSyDec-RxOCiaLGtHhnb2FJXqDwvGWKrlpe0",
-        authDomain: "el-wey-pica-pollo.firebaseapp.com",
-        projectId: "el-wey-pica-pollo",
-        storageBucket: "el-wey-pica-pollo.firebasestorage.app",
-        messagingSenderId: "607583707173",
-        appId: "1:607583707173:web:69d95b8ee9e7c0f9cd5fcc"
-    };
+    const SUPABASE_URL = "https://dpjvcvxxbwsmzrjsivbr.supabase.co";
+    const SUPABASE_ANON_KEY = "sb_publishable_8FQ379XCZFrZzEuakemPUQ_GgryL3ox";
+
+    const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
     const CLIENT_ID = localStorage.getItem('ew_client_id') || ('client_' + Math.random().toString(36).substr(2, 9));
     localStorage.setItem('ew_client_id', CLIENT_ID);
     window.__EW_CLIENT_ID = CLIENT_ID;
 
-    let fbDb = null;
-    let fbDocRef = null;
-    let isApplyingRemote = false;
-    let unsubscribeSnap = null;
     window.__fbConnected = false;
 
-    function updateFirebaseStatusBadge(connected) {
+    function updateSupabaseStatusBadge(connected) {
         window.__fbConnected = !!connected;
         const badge = document.getElementById('badge-net-status');
         if (!badge) return;
         const pendingSync = localStorage.getItem('ew_pending_offline_sync') === '1';
         if (connected && navigator.onLine) {
             badge.className = 'pill-badge pill-online';
-            badge.textContent = pendingSync ? '🟡 Sincronizando Offline...' : '🟢 Firebase Sincronizado';
+            badge.textContent = pendingSync ? '🟡 Sincronizando Offline...' : '🟢 Supabase Sincronizado';
         } else if (navigator.onLine) {
             badge.className = 'pill-badge pill-offline';
-            badge.textContent = '🟡 Conectando Firebase...';
+            badge.textContent = '🟡 Conectando Supabase...';
         } else {
             badge.className = 'pill-badge pill-offline';
             badge.textContent = '🟠 Offline Local (Pendiente)';
         }
     }
 
-    function applyRemotePayloadWhenReady(remote, forceApply) {
+    async function applyRemotePayloadWhenReady(remote, forceApply) {
         if (!remote || !remote.snapshot) return;
-        if (!forceApply && remote.senderId === CLIENT_ID) return;
+        if (!forceApply && remote.sender_id === CLIENT_ID) return;
         if (!Array.isArray(remote.snapshot.products) || remote.snapshot.products.length === 0) return;
 
         const runApply = function() {
             if (typeof window.__applyFirebaseSnapshot === 'function') {
-                isApplyingRemote = true;
                 try {
                     window.__applyFirebaseSnapshot(remote.snapshot);
-                } finally {
-                    isApplyingRemote = false;
-                }
+                } finally {}
             } else {
                 setTimeout(runApply, 150);
             }
@@ -3556,130 +3544,108 @@
         runApply();
     }
 
-    async function reconcileOfflineAndRemote(remoteData) {
-        const hasPendingOffline = localStorage.getItem('ew_pending_offline_sync') === '1';
-        if (hasPendingOffline) {
-            // Si este dispositivo trabajó sin internet, fusionar primero los datos remotos con los locales sin perder ventas offline
-            if (remoteData && remoteData.snapshot && typeof window.__mergeFirebaseSnapshot === 'function') {
-                isApplyingRemote = true;
-                try {
-                    window.__mergeFirebaseSnapshot(remoteData.snapshot);
-                } finally {
-                    isApplyingRemote = false;
-                }
-            }
-            localStorage.removeItem('ew_pending_offline_sync');
-            await window.__pushFirebaseSnapshot(true);
-            if (typeof window.__notifyToast === 'function') {
-                window.__notifyToast('☁️ Ventas offline fusionadas y subidas a la nube');
-            }
-        } else if (remoteData && remoteData.snapshot) {
-            applyRemotePayloadWhenReady(remoteData, false);
-        } else if (typeof window.__pushFirebaseSnapshot === 'function') {
-            await window.__pushFirebaseSnapshot(true);
-        }
-    }
-
-    async function connectFirebaseAuto() {
+    async function connectSupabaseAuto() {
         try {
-            if (!fbDb) {
-                const fbApp = initializeApp(DEFAULT_FB);
-                fbDb = getFirestore(fbApp);
-                fbDocRef = doc(fbDb, 'el_wey_pica_pollo_pos', 'estado_principal');
+            const { data, error } = await supabase
+                .from('pos_state')
+                .select('*')
+                .eq('id', 'estado_principal')
+                .single();
+
+            if (error && error.code !== 'PGRST116') {
+                console.error('Error leyendo Supabase:', error);
+                updateSupabaseStatusBadge(false);
+                return;
             }
 
-            const initialSnap = await getDoc(fbDocRef);
-            updateFirebaseStatusBadge(true);
-            await reconcileOfflineAndRemote(initialSnap.exists() ? initialSnap.data() : null);
+            updateSupabaseStatusBadge(true);
 
-            if (unsubscribeSnap) {
-                try { unsubscribeSnap(); } catch (e) {}
+            const hasPendingOffline = localStorage.getItem('ew_pending_offline_sync') === '1';
+            if (hasPendingOffline && data) {
+                if (typeof window.__mergeFirebaseSnapshot === 'function') {
+                    window.__mergeFirebaseSnapshot(data.snapshot);
+                }
+                localStorage.removeItem('ew_pending_offline_sync');
+                await window.__pushFirebaseSnapshot(true);
+            } else if (data) {
+                applyRemotePayloadWhenReady(data, true);
+            } else if (typeof window.__pushFirebaseSnapshot === 'function') {
+                await window.__pushFirebaseSnapshot(true);
             }
 
-            unsubscribeSnap = onSnapshot(fbDocRef, { includeMetadataChanges: false }, async function(snap) {
-                updateFirebaseStatusBadge(true);
-                const hasPendingOffline = localStorage.getItem('ew_pending_offline_sync') === '1';
-                if (hasPendingOffline) {
-                    await reconcileOfflineAndRemote(snap.exists() ? snap.data() : null);
-                    return;
-                }
-                if (snap.exists()) {
-                    applyRemotePayloadWhenReady(snap.data(), false);
-                } else {
-                    window.__pushFirebaseSnapshot(true);
-                }
-            }, function(err) {
-                console.error('Error listener Firebase:', err);
-                updateFirebaseStatusBadge(false);
-                setTimeout(connectFirebaseAuto, 6000);
-            });
+            // Canal en tiempo real
+            supabase
+                .channel('public:pos_state')
+                .on('postgres_changes', { event: '*', schema: 'public', table: 'pos_state', filter: 'id=eq.estado_principal' }, payload => {
+                    updateSupabaseStatusBadge(true);
+                    if (payload.new) {
+                        applyRemotePayloadWhenReady(payload.new, false);
+                    }
+                })
+                .subscribe();
+
         } catch (err) {
-            console.error('Error conectando Firebase:', err);
-            updateFirebaseStatusBadge(false);
-            setTimeout(connectFirebaseAuto, 6000);
+            console.error('Error conectando Supabase:', err);
+            updateSupabaseStatusBadge(false);
+            setTimeout(connectSupabaseAuto, 6000);
         }
     }
 
     window.__pushFirebaseSnapshot = async function(silent) {
-        if (isApplyingRemote) return;
         if (!navigator.onLine) {
             localStorage.setItem('ew_pending_offline_sync', '1');
-            updateFirebaseStatusBadge(false);
+            updateSupabaseStatusBadge(false);
             return;
-        }
-        if (!fbDocRef) {
-            await connectFirebaseAuto();
-            if (!fbDocRef) {
-                localStorage.setItem('ew_pending_offline_sync', '1');
-                return;
-            }
         }
         if (typeof window.__getFirebaseSnapshot !== 'function') return;
         try {
-            await setDoc(fbDocRef, {
-                senderId: CLIENT_ID,
-                updatedAtMs: Date.now(),
-                snapshot: window.__getFirebaseSnapshot()
-            });
+            const snapshotData = window.__getFirebaseSnapshot();
+            const { error } = await supabase
+                .from('pos_state')
+                .upsert({
+                    id: 'estado_principal',
+                    sender_id: CLIENT_ID,
+                    updated_at_ms: Date.now(),
+                    snapshot: snapshotData
+                });
+
+            if (error) throw error;
+
             localStorage.removeItem('ew_pending_offline_sync');
-            updateFirebaseStatusBadge(true);
+            updateSupabaseStatusBadge(true);
             if (!silent && typeof window.__notifyToast === 'function') {
-                window.__notifyToast('🔥 Sincronizado con Firebase');
+                window.__notifyToast('⚡ Sincronizado con Supabase');
             }
         } catch (err) {
-            console.error('Error guardando en Firebase:', err);
+            console.error('Error guardando en Supabase:', err);
             localStorage.setItem('ew_pending_offline_sync', '1');
-            updateFirebaseStatusBadge(false);
+            updateSupabaseStatusBadge(false);
             if (!silent && typeof window.__notifyToast === 'function') {
-                window.__notifyToast('⚠️ Sin internet: guardado localmente para sincronizar al volver la luz');
+                window.__notifyToast('⚠️ Sin internet: guardado localmente');
             }
         }
     };
 
     window.__pullFirebaseSnapshot = async function(silent) {
-        if (!fbDocRef) {
-            await connectFirebaseAuto();
-            if (!fbDocRef) return;
-        }
         try {
-            const snap = await getDoc(fbDocRef);
-            updateFirebaseStatusBadge(true);
-            if (snap.exists()) {
-                if (localStorage.getItem('ew_pending_offline_sync') === '1') {
-                    await reconcileOfflineAndRemote(snap.data());
-                } else {
-                    applyRemotePayloadWhenReady(snap.data(), true);
-                }
+            const { data, error } = await supabase
+                .from('pos_state')
+                .select('*')
+                .eq('id', 'estado_principal')
+                .single();
+
+            if (error) throw error;
+            updateSupabaseStatusBadge(true);
+            if (data) {
+                applyRemotePayloadWhenReady(data, true);
                 if (!silent && typeof window.__notifyToast === 'function') {
-                    window.__notifyToast('🔥 Datos sincronizados desde Firebase');
+                    window.__notifyToast('⚡ Datos descargados de Supabase');
                 }
-            } else if (!silent && typeof window.__notifyToast === 'function') {
-                window.__notifyToast('ℹ️ Aún no hay datos guardados en Firebase');
             }
         } catch (err) {
-            updateFirebaseStatusBadge(false);
+            updateSupabaseStatusBadge(false);
             if (!silent && typeof window.__notifyToast === 'function') {
-                window.__notifyToast('⚠️ No se pudo descargar desde Firebase');
+                window.__notifyToast('⚠️ No se pudo descargar desde Supabase');
             }
         }
     };
@@ -3687,32 +3653,37 @@
     window.__fetchRemoteSnapshotDirect = async function() {
         if (!navigator.onLine) return null;
         try {
-            if (!fbDocRef) {
-                await connectFirebaseAuto();
-            }
-            if (!fbDocRef) return null;
-            const snap = await getDoc(fbDocRef);
-            updateFirebaseStatusBadge(true);
-            return snap.exists() ? snap.data() : null;
+            const { data } = await supabase
+                .from('pos_state')
+                .select('*')
+                .eq('id', 'estado_principal')
+                .single();
+            updateSupabaseStatusBadge(true);
+            return data ? { snapshot: data.snapshot, senderId: data.sender_id } : null;
         } catch (err) {
             return null;
         }
     };
 
-    window.__reconnectFirebase = connectFirebaseAuto;
+    window.__reconnectFirebase = connectSupabaseAuto;
 
-    connectFirebaseAuto();
+    connectSupabaseAuto();
 
     window.addEventListener('online', function() {
-        connectFirebaseAuto();
+        connectSupabaseAuto();
     });
     window.addEventListener('offline', function() {
-        updateFirebaseStatusBadge(false);
+        updateSupabaseStatusBadge(false);
     });
-</script>
 
-<!-- =====================================================================
-5. JAVASCRIPT COMPLETO, AUTOCONTENIDO Y OFFLINE-FIRST
+    // Sincronización automática cada 30 minutos
+    setInterval(function() {
+        if (navigator.onLine && typeof window.__pushFirebaseSnapshot === 'function') {
+            window.__pushFirebaseSnapshot(true);
+        }
+    }, 1800000);
+</script>
+RIPT COMPLETO, AUTOCONTENIDO Y OFFLINE-FIRST
 ====================================================================== -->
 <script>
 (function() {
