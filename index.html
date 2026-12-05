@@ -1927,6 +1927,8 @@
             <button type="button" class="nav-btn" data-action="nav" data-view="nomina">👷 Personal &amp; Nómina</button>
             <button type="button" class="nav-btn" data-action="nav" data-view="config">⚙️ Configuración</button>
             <button type="button" id="btn-top-shift" class="nav-btn nav-btn-shift" data-action="open-shift-modal">💵 Fondo: RD$ 0</button>
+            <button type="button" id="btn-top-sync-up" class="nav-btn" style="background:#1e3a8a;border-color:#60a5fa;color:#dbeafe;" data-action="force-cloud-up" title="Forzar subida de toda la data local a la nube">⬆️ Subir datos</button>
+            <button type="button" id="btn-top-sync-down" class="nav-btn" style="background:#7c2d12;border-color:#fb923c;color:#ffedd5;" data-action="force-cloud-down" title="Descargar y fusionar los datos de todos los equipos desde la nube">🔄 Actualizar</button>
             <button type="button" class="nav-btn nav-btn-exit" data-action="logout">🚪 Salir</button>
         </nav>
     </header>
@@ -7399,6 +7401,38 @@
     window.__mergeFirebaseSnapshot = mergeSnapshotWithLocal;
     window.__getFirebaseSnapshot = buildSnapshot;
     window.__applyFirebaseSnapshot = applySnapshot;
+    window.__forcePullAllSafe = async function() {
+        if (typeof window.__fetchRemoteSnapshotDirect === 'function') {
+            var remoteData = await window.__fetchRemoteSnapshotDirect();
+            if (remoteData && remoteData.snapshot) {
+                mergeSnapshotWithLocal(remoteData.snapshot);
+                if (Array.isArray(remoteData.snapshot.products) && remoteData.snapshot.products.length) {
+                    products = remoteData.snapshot.products;
+                    saveData('ew_products_v4', products, true);
+                }
+                if (remoteData.snapshot.shiftsState) {
+                    shiftsState = remoteData.snapshot.shiftsState;
+                    saveData('ew_shifts', shiftsState, true);
+                }
+                updateTopbarUI();
+                renderCatalog();
+                renderCart(false);
+                var activeViewEl = document.querySelector('.view-section.active');
+                if (activeViewEl) {
+                    if (activeViewEl.id === 'view-historial') renderHistoryTable();
+                    if (activeViewEl.id === 'view-caja') renderCajaZ();
+                    if (activeViewEl.id === 'view-reportes') renderReportsView();
+                    if (activeViewEl.id === 'view-inventario') renderInventory();
+                    if (activeViewEl.id === 'view-nomina') { renderNominaView(); renderNominaHistoryTable(); }
+                }
+                toast('✅ Datos actualizados de todos los usuarios');
+            } else {
+                toast('ℹ️ No se encontraron datos nuevos en la nube');
+            }
+        } else {
+            syncCloudDown();
+        }
+    };
 
     function testCloudConnection() {
         var prov = document.getElementById('cfg-cloud-provider').value;
@@ -8151,10 +8185,17 @@
                 cloudCfg.bizId = (document.getElementById('cfg-cloud-bizid').value || '').trim();
                 saveData('ew_cloud_v1', cloudCfg, true);
                 toast('☁️ Configuración de nube guardada');
-            } else if (act === 'cloud-sync-up') {
+            } else if (act === 'cloud-sync-up' || act === 'force-cloud-up') {
+                try { localStorage.removeItem('ew_pending_offline_sync'); } catch (e) {}
+                toast('⬆️ Subiendo datos a la nube...');
                 syncCloudUp(false);
-            } else if (act === 'cloud-sync-down') {
-                syncCloudDown();
+            } else if (act === 'cloud-sync-down' || act === 'force-cloud-down') {
+                toast('🔄 Actualizando datos desde la nube...');
+                if (typeof window.__forcePullAllSafe === 'function') {
+                    window.__forcePullAllSafe();
+                } else {
+                    syncCloudDown();
+                }
             } else if (act === 'export-json') {
                 var blob = new Blob([JSON.stringify(buildSnapshot(), null, 2)], { type: 'application/json' });
                 var a = document.createElement('a');
@@ -8782,6 +8823,14 @@
     window.onload = function() {
         initIDB();
         registerOfflineSW();
+
+    // Sincronización automática a la nube cada 30 minutos (1,800,000 ms)
+    setInterval(function() {
+        if (navigator.onLine && typeof window.__pushFirebaseSnapshot === 'function') {
+            window.__pushFirebaseSnapshot(true);
+        }
+    }, 1800000);
+
         recompressLegacyOversizedImages();
         applyBrandLogosEverywhere();
         renderLoginUsers();
