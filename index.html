@@ -3493,22 +3493,25 @@
 <div id="toast-msg"></div>
 
 <!-- =====================================================================
-4. <!-- =====================================================================
-4. CONEXIÓN A SUPABASE (MODO OFFLINE-FIRST + TIEMPO REAL)
+4. CONEXIÓN DIRECTA A SUPABASE REST API (SIN LIBRERÍAS EXTERNAS / OFFLINE-FIRST)
 ====================================================================== -->
-<script type="module">
-    import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js/+esm";
-
+<script>
+(function() {
     const SUPABASE_URL = "https://dpjvcvxxbwsmzrsivbr.supabase.co";
     const SUPABASE_ANON_KEY = "sb_publishable_8FQ379XCZFrZzEuakemPUQ_GgryL3ox";
-
-    const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    const REST_ENDPOINT = SUPABASE_URL + "/rest/v1/pos_state";
 
     const CLIENT_ID = localStorage.getItem('ew_client_id') || ('client_' + Math.random().toString(36).substr(2, 9));
     localStorage.setItem('ew_client_id', CLIENT_ID);
     window.__EW_CLIENT_ID = CLIENT_ID;
-
     window.__fbConnected = false;
+
+    const HEADERS = {
+        "apikey": SUPABASE_ANON_KEY,
+        "Authorization": "Bearer " + SUPABASE_ANON_KEY,
+        "Content-Type": "application/json",
+        "Prefer": "resolution=merge-duplicates,return=representation"
+    };
 
     function updateSupabaseStatusBadge(connected) {
         window.__fbConnected = !!connected;
@@ -3527,7 +3530,7 @@
         }
     }
 
-    async function applyRemotePayloadWhenReady(remote, forceApply) {
+    function applyRemotePayloadWhenReady(remote, forceApply) {
         if (!remote || !remote.snapshot) return;
         if (!forceApply && remote.sender_id === CLIENT_ID) return;
         if (!Array.isArray(remote.snapshot.products) || remote.snapshot.products.length === 0) return;
@@ -3536,7 +3539,7 @@
             if (typeof window.__applyFirebaseSnapshot === 'function') {
                 try {
                     window.__applyFirebaseSnapshot(remote.snapshot);
-                } finally {}
+                } catch (e) {}
             } else {
                 setTimeout(runApply, 150);
             }
@@ -3544,20 +3547,32 @@
         runApply();
     }
 
+    let lastKnownUpdatedMs = 0;
+
+    async function fetchStateRow() {
+        const res = await fetch(REST_ENDPOINT + "?id=eq.estado_principal&select=*", {
+            method: "GET",
+            headers: {
+                "apikey": SUPABASE_ANON_KEY,
+                "Authorization": "Bearer " + SUPABASE_ANON_KEY
+            },
+            cache: "no-store"
+        });
+        if (!res.ok) {
+            const errTxt = await res.text();
+            throw new Error("HTTP " + res.status + ": " + errTxt);
+        }
+        const rows = await res.json();
+        return Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
+    }
+
     async function connectSupabaseAuto() {
+        if (!navigator.onLine) {
+            updateSupabaseStatusBadge(false);
+            return;
+        }
         try {
-            const { data, error } = await supabase
-                .from('pos_state')
-                .select('*')
-                .eq('id', 'estado_principal')
-                .single();
-
-            if (error && error.code !== 'PGRST116') {
-                console.error('Error leyendo Supabase:', error);
-                updateSupabaseStatusBadge(false);
-                return;
-            }
-
+            const data = await fetchStateRow();
             updateSupabaseStatusBadge(true);
 
             const hasPendingOffline = localStorage.getItem('ew_pending_offline_sync') === '1';
@@ -3568,24 +3583,13 @@
                 localStorage.removeItem('ew_pending_offline_sync');
                 await window.__pushFirebaseSnapshot(true);
             } else if (data) {
+                lastKnownUpdatedMs = Number(data.updated_at_ms || 0);
                 applyRemotePayloadWhenReady(data, true);
             } else if (typeof window.__pushFirebaseSnapshot === 'function') {
                 await window.__pushFirebaseSnapshot(true);
             }
-
-            // Canal en tiempo real
-            supabase
-                .channel('public:pos_state')
-                .on('postgres_changes', { event: '*', schema: 'public', table: 'pos_state', filter: 'id=eq.estado_principal' }, payload => {
-                    updateSupabaseStatusBadge(true);
-                    if (payload.new) {
-                        applyRemotePayloadWhenReady(payload.new, false);
-                    }
-                })
-                .subscribe();
-
         } catch (err) {
-            console.error('Error conectando Supabase:', err);
+            console.error('Error conectando Supabase REST:', err);
             updateSupabaseStatusBadge(false);
             setTimeout(connectSupabaseAuto, 6000);
         }
@@ -3600,47 +3604,51 @@
         if (typeof window.__getFirebaseSnapshot !== 'function') return;
         try {
             const snapshotData = window.__getFirebaseSnapshot();
-            const { error } = await supabase
-                .from('pos_state')
-                .upsert({
+            const nowMs = Date.now();
+            const res = await fetch(REST_ENDPOINT + "?on_conflict=id", {
+                method: "POST",
+                headers: HEADERS,
+                body: JSON.stringify({
                     id: 'estado_principal',
                     sender_id: CLIENT_ID,
-                    updated_at_ms: Date.now(),
+                    updated_at_ms: nowMs,
                     snapshot: snapshotData
-                });
+                })
+            });
 
-            if (error) throw error;
+            if (!res.ok) {
+                const errTxt = await res.text();
+                throw new Error("HTTP " + res.status + ": " + errTxt);
+            }
 
+            lastKnownUpdatedMs = nowMs;
             localStorage.removeItem('ew_pending_offline_sync');
             updateSupabaseStatusBadge(true);
             if (!silent && typeof window.__notifyToast === 'function') {
                 window.__notifyToast('⚡ Sincronizado con Supabase');
             }
         } catch (err) {
-            console.error('Error guardando en Supabase:', err);
+            console.error('Error guardando en Supabase REST:', err);
             localStorage.setItem('ew_pending_offline_sync', '1');
             updateSupabaseStatusBadge(false);
             if (!silent && typeof window.__notifyToast === 'function') {
-                window.__notifyToast('⚠️ Sin internet: guardado localmente');
+                window.__notifyToast('⚠️ Error de red al subir: guardado localmente');
             }
         }
     };
 
     window.__pullFirebaseSnapshot = async function(silent) {
         try {
-            const { data, error } = await supabase
-                .from('pos_state')
-                .select('*')
-                .eq('id', 'estado_principal')
-                .single();
-
-            if (error) throw error;
+            const data = await fetchStateRow();
             updateSupabaseStatusBadge(true);
             if (data) {
+                lastKnownUpdatedMs = Number(data.updated_at_ms || 0);
                 applyRemotePayloadWhenReady(data, true);
                 if (!silent && typeof window.__notifyToast === 'function') {
                     window.__notifyToast('⚡ Datos descargados de Supabase');
                 }
+            } else if (!silent && typeof window.__notifyToast === 'function') {
+                window.__notifyToast('ℹ️ Base de datos vacía aún');
             }
         } catch (err) {
             updateSupabaseStatusBadge(false);
@@ -3653,11 +3661,7 @@
     window.__fetchRemoteSnapshotDirect = async function() {
         if (!navigator.onLine) return null;
         try {
-            const { data } = await supabase
-                .from('pos_state')
-                .select('*')
-                .eq('id', 'estado_principal')
-                .single();
+            const data = await fetchStateRow();
             updateSupabaseStatusBadge(true);
             return data ? { snapshot: data.snapshot, senderId: data.sender_id } : null;
         } catch (err) {
@@ -3676,12 +3680,25 @@
         updateSupabaseStatusBadge(false);
     });
 
-    // Sincronización automática cada 30 minutos
+    // Sincronización automática de subida cada 30 minutos
     setInterval(function() {
         if (navigator.onLine && typeof window.__pushFirebaseSnapshot === 'function') {
             window.__pushFirebaseSnapshot(true);
         }
     }, 1800000);
+
+    // Verificación ligera de cambios remotos cada 15 segundos
+    setInterval(async function() {
+        if (!navigator.onLine || !window.__fbConnected) return;
+        try {
+            const data = await fetchStateRow();
+            if (data && Number(data.updated_at_ms || 0) > lastKnownUpdatedMs) {
+                lastKnownUpdatedMs = Number(data.updated_at_ms || 0);
+                applyRemotePayloadWhenReady(data, false);
+            }
+        } catch (e) {}
+    }, 15000);
+})();
 </script>
 
 <script>
