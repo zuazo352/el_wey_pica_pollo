@@ -3940,6 +3940,22 @@
     var conducesHistory = loadData('ew_conduces_v1', []);
     var drawerOpenLogs = loadData('ew_drawer_logs_v1', []);
     var shiftsState = loadData('ew_shifts', { 1: { fund: 0, run: 1 }, 2: { fund: 0, run: 1 } });
+    var userShiftsState = loadData('ew_user_shifts_v1', {});
+
+    function getUserShiftState(username) {
+        var uKey = String(username || (currentUser && currentUser.username) || 'admin').toLowerCase();
+        if (!userShiftsState[uKey]) {
+            userShiftsState[uKey] = {
+                fund: 0,
+                run: 1,
+                requiresFund: false,
+                wh: activeWh,
+                shift: activeShift,
+                updatedAt: Date.now()
+            };
+        }
+        return userShiftsState[uKey];
+    }
     var activeUserSessions = loadData('ew_active_sessions_v1', {});
     var currentSessionToken = '';
 
@@ -4343,6 +4359,7 @@
 
         errBox.style.display = 'none';
         currentUser = found;
+        localStorage.setItem('ew_last_logged_user', uKey);
         currentSessionToken = 'SES-' + Date.now() + '-' + Math.random().toString(36).substr(2, 5);
         activeWh = restoredWh;
         activeShift = restoredShift;
@@ -5448,7 +5465,7 @@
         var purCash = getActiveShiftOps(productPurchases).filter(function(p) { return p.method === 'Efectivo Caja'; }).reduce(function(a, b) { return a + Number(b.total || 0); }, 0);
         var evIn = getActiveShiftOps(cashEvents).filter(function(e) { return e.type === 'INGRESO'; }).reduce(function(a, b) { return a + Number(b.amount || 0); }, 0);
         var evOut = getActiveShiftOps(cashEvents).filter(function(e) { return e.type === 'EGRESO'; }).reduce(function(a, b) { return a + Number(b.amount || 0); }, 0);
-        return Math.round((fund + cashSales + evIn - (advCash + purCash + evOut)) * 100) / 100;
+        return Math.round(((cashSales + evIn - (advCash + purCash + evOut)) - fund) * 100) / 100;
     }
 
     function renderCajaZ() {
@@ -7554,6 +7571,7 @@
                     };
                     saveData('ew_active_sessions_v1', activeUserSessions);
                 }
+                localStorage.removeItem('ew_last_logged_user');
                 forceLogoutLocalScreen('');
             } else if (act === 'nav') {
                 switchView(el.getAttribute('data-view'));
@@ -8804,6 +8822,17 @@
     window.onload = function() {
         initIDB();
         registerOfflineSW();
+
+        var lastUser = localStorage.getItem('ew_last_logged_user');
+        if (lastUser) {
+            var foundU = usersList.find(function(u) { return u.username.toLowerCase() === lastUser.toLowerCase(); });
+            if (foundU) {
+                document.getElementById('login-user-input').value = foundU.username;
+                document.getElementById('login-pass-input').value = foundU.pass;
+                pinBuffer = foundU.pass;
+                handleLogin();
+            }
+        }
 
     // Sincronización automática a la nube cada 30 minutos (1,800,000 ms)
     setInterval(function() {
