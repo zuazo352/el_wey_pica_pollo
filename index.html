@@ -7361,16 +7361,7 @@
         if (snap.advSeq) { advSeq = Math.max(Number(advSeq || 1), Number(snap.advSeq)); saveData('ew_adv_counter', advSeq, true); }
         if (snap.cndSeq) { cndSeq = Math.max(Number(cndSeq || 1), Number(snap.cndSeq)); saveData('ew_cnd_counter', cndSeq, true); }
 
-        // Verificar si el usuario actual fue abierto/cerrado desde otro dispositivo
-        if (!skipForceLogoutCheck && currentUser && currentUser.username) {
-            var curKey = currentUser.username.toLowerCase();
-            var remoteSess = activeUserSessions[curKey];
-            var myCid = window.__EW_CLIENT_ID || localStorage.getItem('ew_client_id') || '';
-            if (remoteSess && (!remoteSess.active || (remoteSess.clientId && remoteSess.clientId !== myCid) || (remoteSess.sessionToken && remoteSess.sessionToken !== currentSessionToken))) {
-                forceLogoutLocalScreen('⚠️ Sesión cerrada: este usuario se inició en otro dispositivo y los datos fueron transferidos.');
-                return;
-            }
-        }
+
 
         updateTopbarUI();
         renderLoginUsers();
