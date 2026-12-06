@@ -2936,12 +2936,12 @@
                 <div class="cfg-card">
                     <h3>☁️ Conexión a la Nube y Respaldo Local (Offline-First)</h3>
                     <div style="background:#f0fdf4;border:1.5px solid #86efac;border-radius:9px;padding:9px 11px;font-size:0.78rem;font-weight:800;color:#166534;">
-                        🔥 Conectado automáticamente a Firebase Firestore (<b>el-wey-pica-pollo</b>)
+                        ⚡ Conectado automáticamente a Supabase Cloud (<b>dpjvcvxxbwsmzrjsivbr</b>)
                     </div>
                     <div class="fld">
                         <label>Proveedor en la Nube</label>
                         <select id="cfg-cloud-provider">
-                            <option value="firebase-sdk">Firebase Firestore Automático (el-wey-pica-pollo)</option>
+                            <option value="firebase-sdk">Supabase Cloud Automático (El Wey Pica Pollo)</option>
                             <option value="none">Solo Local (Sin Nube)</option>
                             <option value="firebase">Firebase Realtime Database (URL REST)</option>
                             <option value="sheets">Google Sheets (Apps Script Web App URL)</option>
@@ -3497,7 +3497,7 @@
 ====================================================================== -->
 <script>
 (function() {
-    const SUPABASE_URL = "https://dpjvcvxxbwsmzrsivbr.supabase.co";
+    const SUPABASE_URL = "https://dpjvcvxxbwsmzrjsivbr.supabase.co";
     const SUPABASE_ANON_KEY = "sb_publishable_8FQ379XCZFrZzEuakemPUQ_GgryL3ox";
     const REST_ENDPOINT = SUPABASE_URL + "/rest/v1/pos_state";
 
@@ -3591,6 +3591,9 @@
         } catch (err) {
             console.error('Error conectando Supabase REST:', err);
             updateSupabaseStatusBadge(false);
+            if (typeof window.__notifyToast === 'function') {
+                window.__notifyToast('⚠️ Error Supabase: ' + (err && err.message ? err.message : 'Sin conexión'));
+            }
             setTimeout(connectSupabaseAuto, 6000);
         }
     }
@@ -7484,10 +7487,10 @@
         if (!b) return;
         if (navigator.onLine && window.__fbConnected) {
             b.className = 'pill-badge pill-online';
-            b.textContent = '🟢 Firebase Sincronizado';
+            b.textContent = '🟢 Supabase Sincronizado';
         } else if (navigator.onLine) {
             b.className = 'pill-badge pill-offline';
-            b.textContent = '🟡 Conectando Firebase...';
+            b.textContent = '🟡 Conectando Supabase...';
             if (typeof window.__reconnectFirebase === 'function') {
                 window.__reconnectFirebase();
             }
