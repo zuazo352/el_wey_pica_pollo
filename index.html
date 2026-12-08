@@ -5457,15 +5457,12 @@
     }
 
     function getExpectedDrawerAmount() {
-        var f = getCajaFilterValues();
-        var fund = f.isHistoricalAudit ? 0 : Number((shiftsState[f.wh] && shiftsState[f.wh].fund) || 0);
         var whSales = getActiveShiftSales();
         var cashSales = whSales.filter(function(s) { return s.method === 'Efectivo'; }).reduce(function(a, b) { return a + Number(b.total || 0); }, 0);
         var advCash = getActiveShiftOps(salaryAdvances).filter(function(a) { return a.method === 'Efectivo Caja'; }).reduce(function(a, b) { return a + Number(b.amount || 0); }, 0);
-        var purCash = getActiveShiftOps(productPurchases).filter(function(p) { return p.method === 'Efectivo Caja'; }).reduce(function(a, b) { return a + Number(b.total || 0); }, 0);
         var evIn = getActiveShiftOps(cashEvents).filter(function(e) { return e.type === 'INGRESO'; }).reduce(function(a, b) { return a + Number(b.amount || 0); }, 0);
         var evOut = getActiveShiftOps(cashEvents).filter(function(e) { return e.type === 'EGRESO'; }).reduce(function(a, b) { return a + Number(b.amount || 0); }, 0);
-        return Math.round(((cashSales + evIn - (advCash + purCash + evOut)) - fund) * 100) / 100;
+        return Math.round((cashSales - advCash + evIn - evOut) * 100) / 100;
     }
 
     function renderCajaZ() {
@@ -7236,6 +7233,7 @@
             drawerOpenLogs: drawerOpenLogs,
             activeUserSessions: activeUserSessions,
             shiftsState: shiftsState,
+            userShiftsState: userShiftsState,
             ordSeq: ordSeq,
             advSeq: advSeq,
             cndSeq: cndSeq,
@@ -7374,6 +7372,7 @@
             saveData('ew_active_sessions_v1', activeUserSessions, true);
         }
         if (snap.shiftsState) { shiftsState = snap.shiftsState; saveData('ew_shifts', shiftsState, true); }
+        if (snap.userShiftsState && typeof snap.userShiftsState === 'object') { userShiftsState = Object.assign({}, snap.userShiftsState, userShiftsState); saveData('ew_user_shifts_v1', userShiftsState, true); }
         if (snap.ordSeq) { ordSeq = Math.max(Number(ordSeq || 1), Number(snap.ordSeq)); saveData('ew_order_counter', ordSeq, true); }
         if (snap.advSeq) { advSeq = Math.max(Number(advSeq || 1), Number(snap.advSeq)); saveData('ew_adv_counter', advSeq, true); }
         if (snap.cndSeq) { cndSeq = Math.max(Number(cndSeq || 1), Number(snap.cndSeq)); saveData('ew_cnd_counter', cndSeq, true); }
@@ -7726,6 +7725,16 @@
                 var prevRun = (shiftsState[activeWh] && shiftsState[activeWh].run) || 1;
                 shiftsState[activeWh] = { fund: fVal, run: prevRun, requiresFund: false };
                 saveData('ew_shifts', shiftsState);
+                var uCur = getActiveCashier();
+                if (uCur && uCur.username) {
+                    var uSt = getUserShiftState(uCur.username);
+                    uSt.fund = fVal;
+                    uSt.requiresFund = false;
+                    uSt.wh = activeWh;
+                    uSt.shift = activeShift;
+                    uSt.updatedAt = Date.now();
+                    saveData('ew_user_shifts_v1', userShiftsState);
+                }
                 updateTopbarUI();
                 renderCajaZ();
                 closeMod('modal-shift');
@@ -7761,6 +7770,15 @@
                     shiftsState[targetWh].fund = 0;
                     shiftsState[targetWh].run = (shiftsState[targetWh].run || 1) + 1;
                     shiftsState[targetWh].requiresFund = true;
+                    var uClose = getActiveCashier();
+                    if (uClose && uClose.username) {
+                        var uCloseSt = getUserShiftState(uClose.username);
+                        uCloseSt.fund = 0;
+                        uCloseSt.run = (uCloseSt.run || 1) + 1;
+                        uCloseSt.requiresFund = true;
+                        uCloseSt.updatedAt = Date.now();
+                        saveData('ew_user_shifts_v1', userShiftsState);
+                    }
 
                     // Reiniciar denominaciones en memoria
                     DOMINICAN_DENOMS.forEach(function(d) { denomCounts[d] = 0; });
