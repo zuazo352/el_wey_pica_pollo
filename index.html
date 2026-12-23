@@ -4040,6 +4040,24 @@
         }
         return userShiftsState[uKey];
     }
+
+    function getCurrentUserFund(wh) {
+        var u = getActiveCashier();
+        if (u && u.username && userShiftsState[u.username.toLowerCase()]) {
+            return Number(userShiftsState[u.username.toLowerCase()].fund || 0);
+        }
+        var w = Number(wh || activeWh);
+        return Number((shiftsState[w] && shiftsState[w].fund) || 0);
+    }
+
+    function getCurrentUserRun(wh) {
+        var u = getActiveCashier();
+        if (u && u.username && userShiftsState[u.username.toLowerCase()]) {
+            return Number(userShiftsState[u.username.toLowerCase()].run || 1);
+        }
+        var w = Number(wh || activeWh);
+        return Number((shiftsState[w] && shiftsState[w].run) || 1);
+    }
     var activeUserSessions = loadData('ew_active_sessions_v1', {});
     var currentSessionToken = '';
 
@@ -4363,6 +4381,43 @@
         return 'PC / Caja';
     }
 
+    async function syncBeforeLogoutCloud() {
+        var uploaded = false;
+        try {
+            if (typeof syncCloudUp === 'function') {
+                await Promise.resolve(syncCloudUp(true));
+                uploaded = true;
+            }
+        } catch (e) {}
+        try {
+            if (navigator.onLine && typeof window.__pushFirebaseSnapshot === 'function') {
+                await window.__pushFirebaseSnapshot(true);
+                uploaded = true;
+            }
+        } catch (e) {}
+        if (!navigator.onLine) {
+            try { localStorage.setItem('ew_pending_offline_sync', '1'); } catch (e2) {}
+        }
+        return uploaded;
+    }
+
+    async function clearBrowserCacheOnLogout() {
+        var uploaded = await syncBeforeLogoutCloud();
+        try {
+            if (window.caches && typeof caches.keys === 'function') {
+                var keys = await caches.keys();
+                await Promise.all(keys.map(function(k) { return caches.delete(k); }));
+            }
+        } catch (e) {}
+        try {
+            if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations) {
+                var regs = await navigator.serviceWorker.getRegistrations();
+                await Promise.all(regs.map(function(r) { return r.unregister(); }));
+            }
+        } catch (e) {}
+        return uploaded;
+    }
+
     function forceLogoutLocalScreen(reasonMsg) {
         currentUser = null;
         currentSessionToken = '';
@@ -4395,7 +4450,7 @@
         if (navigator.onLine && typeof window.__fetchRemoteSnapshotDirect === 'function') {
             var remoteData = await window.__fetchRemoteSnapshotDirect();
             if (remoteData && remoteData.snapshot) {
-                if (localStorage.getItem('ew_pending_offline_sync') === '1') {
+                if (localStorage.getItem('ew_pending_offline_sync') === '1' || (Array.isArray(salesHistory) && salesHistory.length > 0)) {
                     mergeSnapshotWithLocal(remoteData.snapshot);
                     localStorage.removeItem('ew_pending_offline_sync');
                 } else {
@@ -4443,6 +4498,13 @@
 
         errBox.style.display = 'none';
         currentUser = found;
+        var uShiftInit = getUserShiftState(uKey);
+        if (uShiftInit.wh && (found.whAccess === 'both' || String(found.whAccess) === String(uShiftInit.wh))) {
+            restoredWh = Number(uShiftInit.wh);
+        }
+        if (uShiftInit.shift) {
+            restoredShift = Number(uShiftInit.shift);
+        }
         localStorage.setItem('ew_last_logged_user', uKey);
         currentSessionToken = 'SES-' + Date.now() + '-' + Math.random().toString(36).substr(2, 5);
         activeWh = restoredWh;
@@ -4535,7 +4597,7 @@
             }
         }
 
-        var fund = Number((shiftsState[activeWh] && shiftsState[activeWh].fund) || 0);
+        var fund = getCurrentUserFund(activeWh);
         document.getElementById('btn-top-shift').textContent = '💵 Fondo: ' + fmtMoney(fund);
     }
 
@@ -4972,6 +5034,7 @@
             wh: activeWh,
             whName: getWhName(activeWh),
             cashier: u.name,
+            cashierUser: (u.username || '').toLowerCase(),
             priceTier: isLaCasa ? 0 : activePriceTier,
             customer: (document.getElementById('inp-customer-name').value || '').trim() || (isLaCasa ? 'Consumo La Casa' : 'Cliente General'),
             method: method,
@@ -4983,7 +5046,7 @@
             change: method === 'Efectivo' ? Math.max(0, Math.round((cashRec - finalTotal) * 100) / 100) : 0,
             status: 'COMPLETADA',
             shift: activeShift,
-            shiftRun: (shiftsState[activeWh] && shiftsState[activeWh].run) || 1,
+            shiftRun: getCurrentUserRun(activeWh),
             isoDate: getBusinessDateISO(nowObj),
             date: nowObj.toLocaleDateString('es-DO'),
             time: nowObj.toLocaleTimeString('es-DO', { hour: '2-digit', minute: '2-digit' }),
@@ -5501,16 +5564,25 @@
 
     function getActiveShiftSales() {
         var f = getCajaFilterValues();
-        var curRun = (shiftsState[f.wh] && shiftsState[f.wh].run) || 1;
+        var uAct = getActiveCashier();
+        var uKey = (uAct && uAct.username) ? uAct.username.toLowerCase() : '';
+        var uName = (uAct && uAct.name) ? uAct.name.toLowerCase() : '';
+        var curRun = getCurrentUserRun(f.wh);
         return salesHistory.filter(function(s) {
-            if (Number(s.wh) !== Number(f.wh)) return false;
             if (s.status === 'ANULADA') return false;
-            if (Number(s.shift || 1) !== Number(f.shift)) return false;
-            // En consulta histórica de cierres anteriores mostramos todo lo del turno/fecha/usuario; en caja en vivo solo el ciclo abierto actual
             if (!f.isHistoricalAudit) {
                 var sRun = s.shiftRun != null ? Number(s.shiftRun) : 1;
                 if (sRun !== curRun) return false;
+                var sUser = (s.cashierUser || '').toLowerCase();
+                var sName = (s.cashier || '').toLowerCase();
+                var matchesUser = (!isCurrentUserAdmin())
+                    ? ((sUser && sUser === uKey) || (sName && sName === uName))
+                    : (f.user === 'all' || sName === String(f.user).toLowerCase() || sUser === String(f.user).toLowerCase());
+                if (!matchesUser) return false;
+                return true;
             }
+            if (Number(s.wh) !== Number(f.wh)) return false;
+            if (Number(s.shift || 1) !== Number(f.shift)) return false;
             if (f.user !== 'all' && (s.cashier || '').toLowerCase() !== String(f.user).toLowerCase()) return false;
             var sISO = parseSaleISODate(s);
             if (f.date && sISO !== f.date) return false;
@@ -5520,19 +5592,26 @@
 
     function getActiveShiftOps(arr) {
         var f = getCajaFilterValues();
-        var curRun = (shiftsState[f.wh] && shiftsState[f.wh].run) || 1;
+        var uAct = getActiveCashier();
+        var uKey = (uAct && uAct.username) ? uAct.username.toLowerCase() : '';
+        var uName = (uAct && uAct.name) ? uAct.name.toLowerCase() : '';
+        var curRun = getCurrentUserRun(f.wh);
         var targetISO = f.date || getBusinessDateISO(new Date());
 
         return (arr || []).filter(function(item) {
-            if (Number(item.wh) !== Number(f.wh)) return false;
-            if (item.shift != null && Number(item.shift) !== Number(f.shift)) return false;
             if (!f.isHistoricalAudit) {
                 var iRun = item.shiftRun != null ? Number(item.shiftRun) : 1;
                 if (iRun !== curRun) return false;
+                var opUser = (item.cashier || item.authorizedBy || '').toLowerCase();
+                if (!isCurrentUserAdmin() && opUser && opUser !== uName && opUser !== uKey) return false;
+                if (isCurrentUserAdmin() && f.user !== 'all' && opUser && opUser !== String(f.user).toLowerCase()) return false;
+                return true;
             }
+            if (Number(item.wh) !== Number(f.wh)) return false;
+            if (item.shift != null && Number(item.shift) !== Number(f.shift)) return false;
             if (f.user !== 'all') {
-                var opUser = item.cashier || item.authorizedBy || '';
-                if (!opUser || String(opUser).toLowerCase() !== String(f.user).toLowerCase()) return false;
+                var opUserH = item.cashier || item.authorizedBy || '';
+                if (!opUserH || String(opUserH).toLowerCase() !== String(f.user).toLowerCase()) return false;
             }
             var itemISO = parseRecordBusinessISODate(item);
             if (itemISO && itemISO !== targetISO) return false;
@@ -5591,7 +5670,7 @@
             (f.user !== 'all' ? (' • Usuario: ' + f.user) : ' • Todos los Usuarios') +
             ' • Fecha: ' + f.date + modeBadge;
 
-        var fund = f.isHistoricalAudit ? 0 : Number((shiftsState[f.wh] && shiftsState[f.wh].fund) || 0);
+        var fund = f.isHistoricalAudit ? 0 : getCurrentUserFund(f.wh);
 
         var whSales = getActiveShiftSales();
         var cashSales = whSales.filter(function(s) { return s.method === 'Efectivo'; }).reduce(function(a, b) { return a + Number(b.total || 0); }, 0);
@@ -5753,7 +5832,7 @@
             id: 'PUR-' + Date.now(),
             wh: activeWh,
             shift: activeShift,
-            shiftRun: (shiftsState[activeWh] && shiftsState[activeWh].run) || 1,
+            shiftRun: getCurrentUserRun(activeWh),
             desc: descText,
             qty: qty,
             cost: cost,
@@ -5803,7 +5882,7 @@
             staffId: staffId,
             wh: activeWh,
             shift: activeShift,
-            shiftRun: (shiftsState[activeWh] && shiftsState[activeWh].run) || 1,
+            shiftRun: getCurrentUserRun(activeWh),
             whName: getWhName(activeWh),
             employee: emp,
             cedula: ced,
@@ -5843,7 +5922,7 @@
             id: 'EVT-' + Date.now(),
             wh: activeWh,
             shift: activeShift,
-            shiftRun: (shiftsState[activeWh] && shiftsState[activeWh].run) || 1,
+            shiftRun: getCurrentUserRun(activeWh),
             type: type,
             desc: desc,
             cashier: getActiveCashier().name,
@@ -6839,7 +6918,7 @@
             whName: getWhName(activeWh),
             cashier: u.name,
             shift: activeShift,
-            shiftRun: (shiftsState[activeWh] && shiftsState[activeWh].run) || 1
+            shiftRun: getCurrentUserRun(activeWh)
         };
         drawerOpenLogs.push(logObj);
         saveData('ew_drawer_logs_v1', drawerOpenLogs);
@@ -7003,7 +7082,7 @@
         var logo = '<img src="' + THERMAL_LOGO_URI + '" class="tk-logo" alt="EL WEY PICA POLLO">';
         var f = getCajaFilterValues();
         var shiftLabel = f.shift === 2 ? 'Turno 2 (Tarde)' : 'Turno 1 (Mañana)';
-        var fund = Number((shiftsState[f.wh] && shiftsState[f.wh].fund) || 0);
+        var fund = getCurrentUserFund(f.wh);
         var whSales = getActiveShiftSales();
         var cashList = whSales.filter(function(s) { return s.method === 'Efectivo'; });
         var cardList = whSales.filter(function(s) { return s.method === 'Tarjeta'; });
@@ -7387,6 +7466,10 @@
         if (snap.activeUserSessions && typeof snap.activeUserSessions === 'object') {
             activeUserSessions = Object.assign({}, snap.activeUserSessions, activeUserSessions);
             saveData('ew_active_sessions_v1', activeUserSessions, true);
+        if (snap.userShiftsState && typeof snap.userShiftsState === 'object') {
+            userShiftsState = Object.assign({}, snap.userShiftsState, userShiftsState);
+            saveData('ew_user_shifts_v1', userShiftsState, true);
+        }
         }
         if (snap.ordSeq) { ordSeq = Math.max(Number(ordSeq || 1), Number(snap.ordSeq)); saveData('ew_order_counter', ordSeq, true); }
         if (snap.advSeq) { advSeq = Math.max(Number(advSeq || 1), Number(snap.advSeq)); saveData('ew_adv_counter', advSeq, true); }
@@ -7655,6 +7738,14 @@
                     saveData('ew_active_sessions_v1', activeUserSessions);
                 }
                 localStorage.removeItem('ew_last_logged_user');
+                toast('☁️ Subiendo datos a WeyNube antes de salir...');
+                clearBrowserCacheOnLogout().then(function(uploaded) {
+                    if (navigator.onLine && uploaded) {
+                        toast('☁️ Datos subidos a WeyNube y caché limpiada al salir');
+                    } else {
+                        toast('🟠 Sin red: respaldado localmente y caché limpiada al salir');
+                    }
+                });
                 forceLogoutLocalScreen('');
             } else if (act === 'nav') {
                 switchView(el.getAttribute('data-view'));
@@ -7792,7 +7883,7 @@
                 addProductToCart(pendingWeightProdId, wNum);
             } else if (act === 'open-shift-modal') {
                 renderDenomCalculator();
-                document.getElementById('inp-shift-fund').value = Number((shiftsState[activeWh] && shiftsState[activeWh].fund) || 0);
+                document.getElementById('inp-shift-fund').value = getCurrentUserFund(activeWh);
                 openMod('modal-shift');
             } else if (act === 'denom-step') {
                 var dKey = Number(el.getAttribute('data-d'));
@@ -8948,6 +9039,15 @@
         renderLoginUsers();
         updateNetworkBadge();
     };
+
+    window.addEventListener('pagehide', function() {
+        try {
+            saveData('ew_sales_v1', salesHistory, true);
+            saveData('ew_shifts', shiftsState, true);
+            saveData('ew_user_shifts_v1', userShiftsState, true);
+            saveData('ew_active_sessions_v1', activeUserSessions, true);
+        } catch (e) {}
+    });
 })();
 </script>
 </body>
