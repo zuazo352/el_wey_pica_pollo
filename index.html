@@ -4023,6 +4023,7 @@
     var cashEvents = loadData('ew_events_v1', []);
     var conducesHistory = loadData('ew_conduces_v1', []);
     var drawerOpenLogs = loadData('ew_drawer_logs_v1', []);
+    var zClosuresHistory = loadData('ew_z_closures_v1', []);
     var shiftsState = loadData('ew_shifts', { 1: { fund: 0, run: 1 }, 2: { fund: 0, run: 1 } });
     var userShiftsState = loadData('ew_user_shifts_v1', {});
 
@@ -4032,11 +4033,15 @@
             userShiftsState[uKey] = {
                 fund: 0,
                 run: 1,
+                openedAtMs: 0,
                 requiresFund: false,
                 wh: activeWh,
                 shift: activeShift,
                 updatedAt: Date.now()
             };
+        }
+        if (typeof userShiftsState[uKey].openedAtMs !== 'number') {
+            userShiftsState[uKey].openedAtMs = 0;
         }
         return userShiftsState[uKey];
     }
@@ -5562,6 +5567,18 @@
         };
     }
 
+    function getRecordTimestampMs(rec) {
+        if (!rec) return 0;
+        if (typeof rec.createdAtMs === 'number' && rec.createdAtMs > 0) return rec.createdAtMs;
+        var idStr = String(rec.id || '');
+        var dashIdx = idStr.indexOf('-');
+        if (dashIdx !== -1) {
+            var ts = Number(idStr.slice(dashIdx + 1));
+            if (!isNaN(ts) && ts > 1000000000000) return ts;
+        }
+        return 0;
+    }
+
     function getActiveShiftSales() {
         var f = getCajaFilterValues();
         var uAct = getActiveCashier();
@@ -5579,6 +5596,11 @@
                     ? ((sUser && sUser === uKey) || (sName && sName === uName))
                     : (f.user === 'all' || sName === String(f.user).toLowerCase() || sUser === String(f.user).toLowerCase());
                 if (!matchesUser) return false;
+                var uShiftObj = (uAct && uAct.username) ? getUserShiftState(uKey) : null;
+                var recTs = getRecordTimestampMs(s);
+                if (uShiftObj && uShiftObj.openedAtMs > 0 && recTs > 0 && recTs < uShiftObj.openedAtMs) {
+                    return false;
+                }
                 return true;
             }
             if (Number(s.wh) !== Number(f.wh)) return false;
@@ -5605,6 +5627,11 @@
                 var opUser = (item.cashier || item.authorizedBy || '').toLowerCase();
                 if (!isCurrentUserAdmin() && opUser && opUser !== uName && opUser !== uKey) return false;
                 if (isCurrentUserAdmin() && f.user !== 'all' && opUser && opUser !== String(f.user).toLowerCase()) return false;
+                var uShiftObjOp = (uAct && uAct.username) ? getUserShiftState(uKey) : null;
+                var opTs = getRecordTimestampMs(item);
+                if (uShiftObjOp && uShiftObjOp.openedAtMs > 0 && opTs > 0 && opTs < uShiftObjOp.openedAtMs) {
+                    return false;
+                }
                 return true;
             }
             if (Number(item.wh) !== Number(f.wh)) return false;
@@ -7394,6 +7421,7 @@
             cashEvents: cashEvents,
             conducesHistory: conducesHistory,
             drawerOpenLogs: drawerOpenLogs,
+            zClosuresHistory: zClosuresHistory,
             activeUserSessions: activeUserSessions,
             shiftsState: shiftsState,
             userShiftsState: userShiftsState,
@@ -7462,6 +7490,10 @@
         if (Array.isArray(snap.drawerOpenLogs)) {
             drawerOpenLogs = mergeUniqueRecordsById(drawerOpenLogs, snap.drawerOpenLogs);
             saveData('ew_drawer_logs_v1', drawerOpenLogs, true);
+        }
+        if (Array.isArray(snap.zClosuresHistory)) {
+            zClosuresHistory = mergeUniqueRecordsById(zClosuresHistory, snap.zClosuresHistory);
+            saveData('ew_z_closures_v1', zClosuresHistory, true);
         }
         if (snap.activeUserSessions && typeof snap.activeUserSessions === 'object') {
             activeUserSessions = Object.assign({}, snap.activeUserSessions, activeUserSessions);
@@ -7907,6 +7939,9 @@
                     uSt.requiresFund = false;
                     uSt.wh = activeWh;
                     uSt.shift = activeShift;
+                    if (!uSt.openedAtMs) {
+                        uSt.openedAtMs = Date.now();
+                    }
                     uSt.updatedAt = Date.now();
                     saveData('ew_user_shifts_v1', userShiftsState);
                 }
@@ -7948,8 +7983,37 @@
                     var uClose = getActiveCashier();
                     if (uClose && uClose.username) {
                         var uCloseSt = getUserShiftState(uClose.username);
+                        var closedSales = getActiveShiftSales();
+                        var closedAdvs = getActiveShiftOps(salaryAdvances);
+                        var closedEvents = getActiveShiftOps(cashEvents);
+                        var closedPurchases = getActiveShiftOps(productPurchases);
+                        var zRecord = {
+                            id: 'Z-' + Date.now(),
+                            closedAt: new Date().toISOString(),
+                            date: getBusinessDateISO(new Date()),
+                            wh: targetWh,
+                            whName: getWhName(targetWh),
+                            shift: f.shift || activeShift,
+                            run: uCloseSt.run || 1,
+                            cashier: uClose.name,
+                            cashierUser: (uClose.username || '').toLowerCase(),
+                            fund: Number(uCloseSt.fund || 0),
+                            expectedDrawer: getExpectedDrawerAmount(),
+                            countedPhysical: counted,
+                            note: cNote,
+                            salesCount: closedSales.length,
+                            salesTotal: closedSales.reduce(function(a, b) { return a + Number(b.total || 0); }, 0),
+                            sales: closedSales,
+                            advances: closedAdvs,
+                            events: closedEvents,
+                            purchases: closedPurchases
+                        };
+                        zClosuresHistory.push(zRecord);
+                        saveData('ew_z_closures_v1', zClosuresHistory);
+
                         uCloseSt.fund = 0;
                         uCloseSt.run = (uCloseSt.run || 1) + 1;
+                        uCloseSt.openedAtMs = 0;
                         uCloseSt.requiresFund = true;
                         uCloseSt.updatedAt = Date.now();
                         saveData('ew_user_shifts_v1', userShiftsState);
@@ -7965,6 +8029,9 @@
                     if (custInp) custInp.value = '';
 
                     saveData('ew_shifts', shiftsState);
+                    if (typeof syncCloudUp === 'function') {
+                        syncCloudUp(true);
+                    }
 
                     updateTopbarUI();
                     renderCajaZ();
