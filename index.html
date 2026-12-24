@@ -7493,7 +7493,17 @@
         if (!snap || typeof snap !== 'object') return;
         if (snap.bizSettings) { bizSettings = snap.bizSettings; saveData('ew_biz_v2', bizSettings, true); }
         if (Array.isArray(snap.usersList) && snap.usersList.length) {
-            usersList = snap.usersList;
+            var localCount = Array.isArray(usersList) ? usersList.length : 0;
+            if (snap.usersList.length >= localCount || localCount <= 3) {
+                var mergedMap = {};
+                (Array.isArray(usersList) ? usersList : []).forEach(function(u) {
+                    if (u && u.username) mergedMap[String(u.username).toLowerCase()] = u;
+                });
+                snap.usersList.forEach(function(u) {
+                    if (u && u.username) mergedMap[String(u.username).toLowerCase()] = u;
+                });
+                usersList = Object.keys(mergedMap).map(function(k) { return mergedMap[k]; });
+            }
             usersList.forEach(function(u) {
                 if (u && (u.username === 'admin' || u.role === 'Administrador') && Array.isArray(u.permissions) && u.permissions.indexOf('nomina') === -1) {
                     u.permissions.push('nomina');
@@ -7565,7 +7575,21 @@
         if (snap.cndSeq) { cndSeq = Math.max(Number(cndSeq || 1), Number(snap.cndSeq)); saveData('ew_cnd_counter', cndSeq, true); }
 
         updateTopbarUI();
-        renderLoginUsers();
+        if (!currentUser) {
+            var _prevLoginInp = document.getElementById('login-user-input');
+            var _prevLoginSel = document.getElementById('login-user-select');
+            var _prevVal = (_prevLoginInp && _prevLoginInp.value) ? _prevLoginInp.value : (_prevLoginSel ? _prevLoginSel.value : '');
+            renderLoginUsers();
+            if (_prevVal && _prevLoginSel) {
+                var _optExists = Array.prototype.some.call(_prevLoginSel.options, function(o) { return o.value === _prevVal; });
+                if (_optExists) {
+                    _prevLoginSel.value = _prevVal;
+                    if (_prevLoginInp) _prevLoginInp.value = _prevVal;
+                }
+            }
+        } else {
+            renderLoginUsers();
+        }
         if (currentUser) {
             renderCatalog();
             renderCart(false);
@@ -7576,7 +7600,17 @@
         if (!snap || typeof snap !== 'object') return;
         if (snap.bizSettings) { bizSettings = snap.bizSettings; saveData('ew_biz_v2', bizSettings, true); }
         if (Array.isArray(snap.usersList) && snap.usersList.length) {
-            usersList = snap.usersList;
+            var localCount = Array.isArray(usersList) ? usersList.length : 0;
+            if (snap.usersList.length >= localCount || localCount <= 3) {
+                var mergedMap = {};
+                (Array.isArray(usersList) ? usersList : []).forEach(function(u) {
+                    if (u && u.username) mergedMap[String(u.username).toLowerCase()] = u;
+                });
+                snap.usersList.forEach(function(u) {
+                    if (u && u.username) mergedMap[String(u.username).toLowerCase()] = u;
+                });
+                usersList = Object.keys(mergedMap).map(function(k) { return mergedMap[k]; });
+            }
             usersList.forEach(function(u) {
                 if (u && (u.username === 'admin' || u.role === 'Administrador') && Array.isArray(u.permissions) && u.permissions.indexOf('nomina') === -1) {
                     u.permissions.push('nomina');
@@ -7634,7 +7668,21 @@
         if (snap.cndSeq) { cndSeq = Math.max(Number(cndSeq || 1), Number(snap.cndSeq)); saveData('ew_cnd_counter', cndSeq, true); }
 
         updateTopbarUI();
-        renderLoginUsers();
+        if (!currentUser) {
+            var _prevLoginInp = document.getElementById('login-user-input');
+            var _prevLoginSel = document.getElementById('login-user-select');
+            var _prevVal = (_prevLoginInp && _prevLoginInp.value) ? _prevLoginInp.value : (_prevLoginSel ? _prevLoginSel.value : '');
+            renderLoginUsers();
+            if (_prevVal && _prevLoginSel) {
+                var _optExists = Array.prototype.some.call(_prevLoginSel.options, function(o) { return o.value === _prevVal; });
+                if (_optExists) {
+                    _prevLoginSel.value = _prevVal;
+                    if (_prevLoginInp) _prevLoginInp.value = _prevVal;
+                }
+            }
+        } else {
+            renderLoginUsers();
+        }
         if (currentUser) {
             renderCatalog();
             renderCart(false);
