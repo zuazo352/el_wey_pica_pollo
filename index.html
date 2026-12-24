@@ -5599,6 +5599,7 @@
         }
 
         // Turno 2: jornada extendida con cruce de madrugada (de 4:01 AM hasta 4:00 AM del día siguiente)
+        // No se recorta por openedAtMs al reabrir o cerrar el navegador; solo Cierre Z (zClosed === true) limpia el parcial.
         var bizStart = getBusinessDateObj(now);
         bizStart.setHours(4, 1, 0, 0);
         if (now < bizStart) {
@@ -5606,11 +5607,7 @@
         }
         var dayStartMs = bizStart.getTime();
         var dayEndMs = dayStartMs + (24 * 60 * 60 * 1000) - 1;
-        var start2 = dayStartMs;
-        if (uSt && Number(uSt.openedAtMs || 0) > 0 && Number(uSt.openedAtMs) >= dayStartMs) {
-            start2 = Number(uSt.openedAtMs);
-        }
-        return { startMs: start2, endMs: dayEndMs };
+        return { startMs: dayStartMs, endMs: dayEndMs };
     }
 
     function getActiveShiftWindowStartMs() {
