@@ -4742,7 +4742,8 @@
     }
 
     function addProductToCart(prodId, customQty) {
-        if (shiftsState[activeWh] && shiftsState[activeWh].requiresFund && Number(shiftsState[activeWh].fund || 0) <= 0) {
+        var _uShChk = (currentUser && currentUser.username) ? getUserShiftState(currentUser.username) : null;
+        if (_uShChk && _uShChk.requiresFund === true && Number(_uShChk.fund || 0) <= 0) {
             toast('⚠️ La caja fue cerrada. Ingresa el Fondo Inicial en Apertura de Turno para comenzar a vender.');
             renderDenomCalculator();
             document.getElementById('inp-shift-fund').value = '0';
@@ -5050,6 +5051,7 @@
             cashReceived: cashRec,
             change: method === 'Efectivo' ? Math.max(0, Math.round((cashRec - finalTotal) * 100) / 100) : 0,
             status: 'COMPLETADA',
+            zClosed: false,
             shift: activeShift,
             shiftRun: getCurrentUserRun(activeWh),
             isoDate: getBusinessDateISO(nowObj),
@@ -5584,28 +5586,21 @@
         var uAct = getActiveCashier();
         var uKey = (uAct && uAct.username) ? uAct.username.toLowerCase() : '';
         var uName = (uAct && uAct.name) ? uAct.name.toLowerCase() : '';
-        var curRun = getCurrentUserRun(f.wh);
         return salesHistory.filter(function(s) {
             if (s.status === 'ANULADA') return false;
             if (!f.isHistoricalAudit) {
-                var sRun = s.shiftRun != null ? Number(s.shiftRun) : 1;
-                if (sRun !== curRun) return false;
+                if (s.zClosed === true) return false;
                 var sUser = (s.cashierUser || '').toLowerCase();
                 var sName = (s.cashier || '').toLowerCase();
                 var matchesUser = (!isCurrentUserAdmin())
                     ? ((sUser && sUser === uKey) || (sName && sName === uName))
                     : (f.user === 'all' || sName === String(f.user).toLowerCase() || sUser === String(f.user).toLowerCase());
                 if (!matchesUser) return false;
-                var uShiftObj = (uAct && uAct.username) ? getUserShiftState(uKey) : null;
-                var recTs = getRecordTimestampMs(s);
-                if (uShiftObj && uShiftObj.openedAtMs > 0 && recTs > 0 && recTs < uShiftObj.openedAtMs) {
-                    return false;
-                }
                 return true;
             }
             if (Number(s.wh) !== Number(f.wh)) return false;
             if (Number(s.shift || 1) !== Number(f.shift)) return false;
-            if (f.user !== 'all' && (s.cashier || '').toLowerCase() !== String(f.user).toLowerCase()) return false;
+            if (f.user !== 'all' && (s.cashier || '').toLowerCase() !== String(f.user).toLowerCase() && (s.cashierUser || '').toLowerCase() !== String(f.user).toLowerCase()) return false;
             var sISO = parseSaleISODate(s);
             if (f.date && sISO !== f.date) return false;
             return true;
@@ -5617,21 +5612,14 @@
         var uAct = getActiveCashier();
         var uKey = (uAct && uAct.username) ? uAct.username.toLowerCase() : '';
         var uName = (uAct && uAct.name) ? uAct.name.toLowerCase() : '';
-        var curRun = getCurrentUserRun(f.wh);
         var targetISO = f.date || getBusinessDateISO(new Date());
 
         return (arr || []).filter(function(item) {
             if (!f.isHistoricalAudit) {
-                var iRun = item.shiftRun != null ? Number(item.shiftRun) : 1;
-                if (iRun !== curRun) return false;
+                if (item.zClosed === true) return false;
                 var opUser = (item.cashier || item.authorizedBy || '').toLowerCase();
                 if (!isCurrentUserAdmin() && opUser && opUser !== uName && opUser !== uKey) return false;
                 if (isCurrentUserAdmin() && f.user !== 'all' && opUser && opUser !== String(f.user).toLowerCase()) return false;
-                var uShiftObjOp = (uAct && uAct.username) ? getUserShiftState(uKey) : null;
-                var opTs = getRecordTimestampMs(item);
-                if (uShiftObjOp && uShiftObjOp.openedAtMs > 0 && opTs > 0 && opTs < uShiftObjOp.openedAtMs) {
-                    return false;
-                }
                 return true;
             }
             if (Number(item.wh) !== Number(f.wh)) return false;
@@ -5860,6 +5848,7 @@
             wh: activeWh,
             shift: activeShift,
             shiftRun: getCurrentUserRun(activeWh),
+            zClosed: false,
             desc: descText,
             qty: qty,
             cost: cost,
@@ -5911,6 +5900,7 @@
             shift: activeShift,
             shiftRun: getCurrentUserRun(activeWh),
             whName: getWhName(activeWh),
+            zClosed: false,
             employee: emp,
             cedula: ced,
             amount: Math.round(amt * 100) / 100,
@@ -5950,6 +5940,7 @@
             wh: activeWh,
             shift: activeShift,
             shiftRun: getCurrentUserRun(activeWh),
+            zClosed: false,
             type: type,
             desc: desc,
             cashier: getActiveCashier().name,
@@ -7432,6 +7423,34 @@
         };
     }
 
+    function smartMergeUserShifts(localMap, remoteMap) {
+        var out = Object.assign({}, remoteMap || {});
+        Object.keys(localMap || {}).forEach(function(k) {
+            var loc = localMap[k];
+            var rem = out[k];
+            if (!rem) { out[k] = loc; return; }
+            var locRun = Number(loc.run || 1);
+            var remRun = Number(rem.run || 1);
+            if (remRun > locRun) {
+                out[k] = rem;
+            } else if (locRun > remRun) {
+                out[k] = loc;
+            } else {
+                // Same run: prefer whichever has a fund > 0 and requiresFund === false
+                if (Number(loc.fund || 0) > 0 && Number(rem.fund || 0) <= 0) {
+                    out[k] = loc;
+                } else if (Number(rem.fund || 0) > 0 && Number(loc.fund || 0) <= 0) {
+                    out[k] = rem;
+                } else if (Number(loc.updatedAt || 0) >= Number(rem.updatedAt || 0)) {
+                    out[k] = loc;
+                } else {
+                    out[k] = rem;
+                }
+            }
+        });
+        return out;
+    }
+
     function mergeSnapshotWithLocal(snap) {
         if (!snap || typeof snap !== 'object') return;
         if (snap.bizSettings) { bizSettings = snap.bizSettings; saveData('ew_biz_v2', bizSettings, true); }
@@ -7499,7 +7518,7 @@
             activeUserSessions = Object.assign({}, snap.activeUserSessions, activeUserSessions);
             saveData('ew_active_sessions_v1', activeUserSessions, true);
         if (snap.userShiftsState && typeof snap.userShiftsState === 'object') {
-            userShiftsState = Object.assign({}, snap.userShiftsState, userShiftsState);
+            userShiftsState = smartMergeUserShifts(userShiftsState, snap.userShiftsState);
             saveData('ew_user_shifts_v1', userShiftsState, true);
         }
         }
@@ -7571,7 +7590,7 @@
             saveData('ew_active_sessions_v1', activeUserSessions, true);
         }
         if (snap.shiftsState) { shiftsState = snap.shiftsState; saveData('ew_shifts', shiftsState, true); }
-        if (snap.userShiftsState && typeof snap.userShiftsState === 'object') { userShiftsState = Object.assign({}, snap.userShiftsState, userShiftsState); saveData('ew_user_shifts_v1', userShiftsState, true); }
+        if (snap.userShiftsState && typeof snap.userShiftsState === 'object') { userShiftsState = smartMergeUserShifts(userShiftsState, snap.userShiftsState); saveData('ew_user_shifts_v1', userShiftsState, true); }
         if (snap.ordSeq) { ordSeq = Math.max(Number(ordSeq || 1), Number(snap.ordSeq)); saveData('ew_order_counter', ordSeq, true); }
         if (snap.advSeq) { advSeq = Math.max(Number(advSeq || 1), Number(snap.advSeq)); saveData('ew_adv_counter', advSeq, true); }
         if (snap.cndSeq) { cndSeq = Math.max(Number(cndSeq || 1), Number(snap.cndSeq)); saveData('ew_cnd_counter', cndSeq, true); }
@@ -8008,6 +8027,14 @@
                             events: closedEvents,
                             purchases: closedPurchases
                         };
+                        closedSales.forEach(function(s) { s.zClosed = true; s.zClosureId = zRecord.id; });
+                        closedAdvs.forEach(function(a) { a.zClosed = true; a.zClosureId = zRecord.id; });
+                        closedEvents.forEach(function(e) { e.zClosed = true; e.zClosureId = zRecord.id; });
+                        closedPurchases.forEach(function(p) { p.zClosed = true; p.zClosureId = zRecord.id; });
+                        saveData('ew_sales_v1', salesHistory, true);
+                        saveData('ew_advances_v1', salaryAdvances, true);
+                        saveData('ew_events_v1', cashEvents, true);
+                        saveData('ew_purchases_v1', productPurchases, true);
                         zClosuresHistory.push(zRecord);
                         saveData('ew_z_closures_v1', zClosuresHistory);
 
