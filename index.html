@@ -6949,7 +6949,88 @@
         doc.write('<html><body style="font-family:Courier New;font-size:10px;">' +
                   '<div style="text-align:center;">--- APERTURA MANUAL DE CAJA ---</div>' +
                   '<div style="display:none;">' + comandoApertura + '</div>' +
-                  '</body></html>');
+                  '<script>
+(function() {
+    function isAdminSession() {
+        var raw = localStorage.getItem('ew_last_logged_user') || '';
+        if (raw.toLowerCase() === 'admin') return true;
+        var badge = document.getElementById('badge-user-role');
+        var txt = (badge && badge.textContent) ? badge.textContent : '';
+        return txt.indexOf('(Administrador)') !== -1;
+    }
+
+    function readLS(key, defVal) {
+        try { return JSON.parse(localStorage.getItem(key) || JSON.stringify(defVal)); } catch (e) { return defVal; }
+    }
+
+    function writeLS(key, val) {
+        try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
+    }
+
+    function recordTombstone(bucket, val) {
+        if (!val) return;
+        var del = readLS('ew_deleted_ids_v1', { staff: {}, users: {} });
+        if (!del[bucket]) del[bucket] = {};
+        del[bucket][String(val).toLowerCase()] = Date.now();
+        writeLS('ew_deleted_ids_v1', del);
+    }
+
+    function pushNow() {
+        if (navigator.onLine && typeof window.__pushFirebaseSnapshot === 'function') {
+            window.__pushFirebaseSnapshot(true);
+        }
+    }
+
+    document.addEventListener('click', function(e) {
+        var btn = e.target.closest('[data-action]');
+        if (!btn) return;
+        var act = btn.getAttribute('data-action');
+        var id = btn.getAttribute('data-id');
+
+        if (act === 'nom-del-emp' || act === 'nom-edit-emp' || act === 'nom-pay-emp' || act === 'nom-pay-payroll' || act === 'nom-save-emp') {
+            if (!isAdminSession()) {
+                e.stopImmediatePropagation();
+                e.preventDefault();
+                alert('Solo el usuario Administrador puede crear, editar, eliminar o pagar nómina.');
+                return;
+            }
+            if (act === 'nom-del-emp' && id) {
+                var staff = readLS('ew_staff_v1', []);
+                staff = staff.filter(function(x) { return String(x.id) !== String(id); });
+                recordTombstone('staff', id);
+                writeLS('ew_staff_v1', staff);
+                pushNow();
+            }
+        }
+
+        if (act === 'del-user' || act === 'edit-user' || act === 'cycle-user-price' || act === 'add-user') {
+            if (!isAdminSession()) {
+                e.stopImmediatePropagation();
+                e.preventDefault();
+                alert('Solo el usuario Administrador puede gestionar usuarios y permisos.');
+                return;
+            }
+            if (act === 'del-user' && id) {
+                var users = readLS('ew_users_v4', []);
+                var target = users.find(function(x) { return String(x.id) === String(id); });
+                recordTombstone('users', id);
+                if (target && target.username) recordTombstone('users', target.username);
+                users = users.filter(function(x) { return String(x.id) !== String(id); });
+                writeLS('ew_users_v4', users);
+                pushNow();
+            }
+        }
+    }, true);
+
+    setInterval(function() {
+        var isAdmin = isAdminSession();
+        document.querySelectorAll('[data-action="nom-del-emp"], [data-action="nom-edit-emp"], [data-action="nom-pay-emp"], [data-action="nom-pay-payroll"], [data-action="nom-save-emp"]').forEach(function(el) {
+            el.style.display = isAdmin ? '' : 'none';
+        });
+    }, 1000);
+})();
+</script>
+</body></html>');
         doc.close();
         setTimeout(function() {
             try {
@@ -7473,21 +7554,34 @@
         return out;
     }
 
-    function mergeSnapshotWithLocal(snap) {
+    function mergeSnapshotWithLocal(snap, skipForceLogoutCheck) {
         if (!snap || typeof snap !== 'object') return;
+        if (snap.deletedIdsMap && typeof snap.deletedIdsMap === 'object') {
+            deletedIdsMap = {
+                staff: Object.assign({}, (snap.deletedIdsMap.staff || {}), (deletedIdsMap.staff || {})),
+                users: Object.assign({}, (snap.deletedIdsMap.users || {}), (deletedIdsMap.users || {}))
+            };
+            saveData('ew_deleted_ids_v1', deletedIdsMap, true);
+        }
         if (snap.bizSettings) { bizSettings = snap.bizSettings; saveData('ew_biz_v2', bizSettings, true); }
         if (Array.isArray(snap.usersList) && snap.usersList.length) {
-            var localCount = Array.isArray(usersList) ? usersList.length : 0;
-            if (snap.usersList.length >= localCount || localCount <= 3) {
-                var mergedMap = {};
-                (Array.isArray(usersList) ? usersList : []).forEach(function(u) {
-                    if (u && u.username) mergedMap[String(u.username).toLowerCase()] = u;
-                });
-                snap.usersList.forEach(function(u) {
-                    if (u && u.username) mergedMap[String(u.username).toLowerCase()] = u;
-                });
-                usersList = Object.keys(mergedMap).map(function(k) { return mergedMap[k]; });
-            }
+            var mergedMap = {};
+            (Array.isArray(usersList) ? usersList : []).forEach(function(u) {
+                if (u && u.username) mergedMap[String(u.username).toLowerCase()] = u;
+            });
+            snap.usersList.forEach(function(u) {
+                if (!u || !u.username) return;
+                var k = String(u.username).toLowerCase();
+                var prev = mergedMap[k];
+                if (!prev) {
+                    mergedMap[k] = u;
+                } else {
+                    var prevTs = Number(prev.updatedAtMs || 0);
+                    var remTs = Number(u.updatedAtMs || 0);
+                    if (remTs > prevTs) mergedMap[k] = u;
+                }
+            });
+            usersList = filterDeletedRecords(Object.keys(mergedMap).map(function(k) { return mergedMap[k]; }), 'users');
             usersList.forEach(function(u) {
                 if (u && (u.username === 'admin' || u.role === 'Administrador') && Array.isArray(u.permissions) && u.permissions.indexOf('nomina') === -1) {
                     u.permissions.push('nomina');
@@ -7497,7 +7591,6 @@
         }
         if (Array.isArray(snap.categories) && snap.categories.length) { categories = snap.categories; saveData('ew_cats_v1', categories, true); }
         if (Array.isArray(snap.suppliersList)) { suppliersList = snap.suppliersList; saveData('ew_suppliers_v1', suppliersList, true); }
-
         if (Array.isArray(snap.salesHistory)) {
             salesHistory = mergeUniqueRecordsById(salesHistory, snap.salesHistory);
             saveData('ew_sales_v1', salesHistory, true);
@@ -7507,15 +7600,11 @@
             saveData('ew_invlogs_v1', invLogs, true);
         }
         if (Array.isArray(snap.holdOrders)) {
-            holdOrders = snap.holdOrders;
-            saveData('ew_holds_v1', holdOrders, true);
-        }
-        if (Array.isArray(snap.holdOrders)) {
             holdOrders = mergeUniqueRecordsById(holdOrders, snap.holdOrders);
             saveData('ew_holds_v1', holdOrders, true);
         }
         if (Array.isArray(snap.staffList)) {
-            staffList = mergeUniqueRecordsById(staffList, snap.staffList);
+            staffList = filterDeletedRecords(mergeUniqueRecordsById(staffList, snap.staffList), 'staff');
             saveData('ew_staff_v1', staffList, true);
         }
         if (Array.isArray(snap.payrollHistory)) {
@@ -7549,125 +7638,11 @@
         if (snap.activeUserSessions && typeof snap.activeUserSessions === 'object') {
             activeUserSessions = Object.assign({}, snap.activeUserSessions, activeUserSessions);
             saveData('ew_active_sessions_v1', activeUserSessions, true);
+        }
+        if (snap.shiftsState) { shiftsState = snap.shiftsState; saveData('ew_shifts', shiftsState, true); }
         if (snap.userShiftsState && typeof snap.userShiftsState === 'object') {
             userShiftsState = smartMergeUserShifts(userShiftsState, snap.userShiftsState);
             saveData('ew_user_shifts_v1', userShiftsState, true);
-        }
-        }
-        if (snap.deletedIdsMap && typeof snap.deletedIdsMap === 'object') {
-            deletedIdsMap = {
-                staff: Object.assign({}, (snap.deletedIdsMap.staff || {}), (deletedIdsMap.staff || {})),
-                users: Object.assign({}, (snap.deletedIdsMap.users || {}), (deletedIdsMap.users || {}))
-            };
-            saveData('ew_deleted_ids_v1', deletedIdsMap, true);
-            staffList = filterDeletedRecords(staffList, 'staff');
-            usersList = filterDeletedRecords(usersList, 'users');
-            saveData('ew_staff_v1', staffList, true);
-            saveData('ew_users_v4', usersList, true);
-        }
-        if (snap.ordSeq) { ordSeq = Math.max(Number(ordSeq || 1), Number(snap.ordSeq)); saveData('ew_order_counter', ordSeq, true); }
-        if (snap.advSeq) { advSeq = Math.max(Number(advSeq || 1), Number(snap.advSeq)); saveData('ew_adv_counter', advSeq, true); }
-        if (snap.cndSeq) { cndSeq = Math.max(Number(cndSeq || 1), Number(snap.cndSeq)); saveData('ew_cnd_counter', cndSeq, true); }
-
-        updateTopbarUI();
-        if (!currentUser) {
-            var _prevLoginInp = document.getElementById('login-user-input');
-            var _prevLoginSel = document.getElementById('login-user-select');
-            var _prevVal = (_prevLoginInp && _prevLoginInp.value) ? _prevLoginInp.value : (_prevLoginSel ? _prevLoginSel.value : '');
-            renderLoginUsers();
-            if (_prevVal && _prevLoginSel) {
-                var _optExists = Array.prototype.some.call(_prevLoginSel.options, function(o) { return o.value === _prevVal; });
-                if (_optExists) {
-                    _prevLoginSel.value = _prevVal;
-                    if (_prevLoginInp) _prevLoginInp.value = _prevVal;
-                }
-            }
-        } else {
-            renderLoginUsers();
-        }
-        if (currentUser) {
-            renderCatalog();
-            renderCart(false);
-        }
-    }
-
-    function applySnapshot(snap, skipForceLogoutCheck) {
-        if (!snap || typeof snap !== 'object') return;
-        if (snap.bizSettings) { bizSettings = snap.bizSettings; saveData('ew_biz_v2', bizSettings, true); }
-        if (Array.isArray(snap.usersList) && snap.usersList.length) {
-            var localCount = Array.isArray(usersList) ? usersList.length : 0;
-            if (snap.usersList.length >= localCount || localCount <= 3) {
-                var mergedMap = {};
-                (Array.isArray(usersList) ? usersList : []).forEach(function(u) {
-                    if (u && u.username) mergedMap[String(u.username).toLowerCase()] = u;
-                });
-                snap.usersList.forEach(function(u) {
-                    if (u && u.username) mergedMap[String(u.username).toLowerCase()] = u;
-                });
-                usersList = Object.keys(mergedMap).map(function(k) { return mergedMap[k]; });
-            }
-            usersList.forEach(function(u) {
-                if (u && (u.username === 'admin' || u.role === 'Administrador') && Array.isArray(u.permissions) && u.permissions.indexOf('nomina') === -1) {
-                    u.permissions.push('nomina');
-                }
-            });
-            saveData('ew_users_v4', usersList, true);
-        }
-        if (Array.isArray(snap.categories) && snap.categories.length) { categories = snap.categories; saveData('ew_cats_v1', categories, true); }
-        if (Array.isArray(snap.suppliersList)) { suppliersList = snap.suppliersList; saveData('ew_suppliers_v1', suppliersList, true); }
-        if (Array.isArray(snap.products) && snap.products.length) { products = snap.products; saveData('ew_products_v4', products, true); }
-        if (Array.isArray(snap.salesHistory)) {
-            salesHistory = mergeUniqueRecordsById(salesHistory, snap.salesHistory);
-            saveData('ew_sales_v1', salesHistory, true);
-        }
-        if (Array.isArray(snap.invLogs)) {
-            invLogs = mergeUniqueRecordsById(invLogs, snap.invLogs);
-            saveData('ew_invlogs_v1', invLogs, true);
-        }
-        if (Array.isArray(snap.staffList)) {
-            staffList = mergeUniqueRecordsById(staffList, snap.staffList);
-            saveData('ew_staff_v1', staffList, true);
-        }
-        if (Array.isArray(snap.payrollHistory)) {
-            payrollHistory = mergeUniqueRecordsById(payrollHistory, snap.payrollHistory);
-            saveData('ew_payroll_history_v1', payrollHistory, true);
-        }
-        if (Array.isArray(snap.salaryAdvances)) {
-            salaryAdvances = mergeUniqueRecordsById(salaryAdvances, snap.salaryAdvances);
-            saveData('ew_advances_v1', salaryAdvances, true);
-        }
-        if (Array.isArray(snap.productPurchases)) {
-            productPurchases = mergeUniqueRecordsById(productPurchases, snap.productPurchases);
-            saveData('ew_purchases_v1', productPurchases, true);
-        }
-        if (Array.isArray(snap.cashEvents)) {
-            cashEvents = mergeUniqueRecordsById(cashEvents, snap.cashEvents);
-            saveData('ew_events_v1', cashEvents, true);
-        }
-        if (Array.isArray(snap.conducesHistory)) {
-            conducesHistory = mergeUniqueRecordsById(conducesHistory, snap.conducesHistory);
-            saveData('ew_conduces_v1', conducesHistory, true);
-        }
-        if (Array.isArray(snap.drawerOpenLogs)) {
-            drawerOpenLogs = mergeUniqueRecordsById(drawerOpenLogs, snap.drawerOpenLogs);
-            saveData('ew_drawer_logs_v1', drawerOpenLogs, true);
-        }
-        if (snap.activeUserSessions && typeof snap.activeUserSessions === 'object') {
-            activeUserSessions = snap.activeUserSessions;
-            saveData('ew_active_sessions_v1', activeUserSessions, true);
-        }
-        if (snap.shiftsState) { shiftsState = snap.shiftsState; saveData('ew_shifts', shiftsState, true); }
-        if (snap.userShiftsState && typeof snap.userShiftsState === 'object') { userShiftsState = smartMergeUserShifts(userShiftsState, snap.userShiftsState); saveData('ew_user_shifts_v1', userShiftsState, true); }
-        if (snap.deletedIdsMap && typeof snap.deletedIdsMap === 'object') {
-            deletedIdsMap = {
-                staff: Object.assign({}, (snap.deletedIdsMap.staff || {}), (deletedIdsMap.staff || {})),
-                users: Object.assign({}, (snap.deletedIdsMap.users || {}), (deletedIdsMap.users || {}))
-            };
-            saveData('ew_deleted_ids_v1', deletedIdsMap, true);
-            staffList = filterDeletedRecords(staffList, 'staff');
-            usersList = filterDeletedRecords(usersList, 'users');
-            saveData('ew_staff_v1', staffList, true);
-            saveData('ew_users_v4', usersList, true);
         }
         if (snap.ordSeq) { ordSeq = Math.max(Number(ordSeq || 1), Number(snap.ordSeq)); saveData('ew_order_counter', ordSeq, true); }
         if (snap.advSeq) { advSeq = Math.max(Number(advSeq || 1), Number(snap.advSeq)); saveData('ew_adv_counter', advSeq, true); }
@@ -7698,7 +7673,134 @@
                 if (activeViewEl.id === 'view-caja') renderCajaZ();
                 if (activeViewEl.id === 'view-reportes') renderReportsView();
                 if (activeViewEl.id === 'view-inventario') renderInventory();
-                if (activeViewEl.id === 'view-nomina') renderNominaView();
+                if (activeViewEl.id === 'view-nomina') { renderNominaView(); renderNominaHistoryTable(); }
+                if (activeViewEl.id === 'view-config') renderConfigView();
+            }
+        }
+    }
+
+    function applySnapshot(snap, skipForceLogoutCheck) {
+        if (!snap || typeof snap !== 'object') return;
+        if (snap.deletedIdsMap && typeof snap.deletedIdsMap === 'object') {
+            deletedIdsMap = {
+                staff: Object.assign({}, (snap.deletedIdsMap.staff || {}), (deletedIdsMap.staff || {})),
+                users: Object.assign({}, (snap.deletedIdsMap.users || {}), (deletedIdsMap.users || {}))
+            };
+            saveData('ew_deleted_ids_v1', deletedIdsMap, true);
+        }
+        if (snap.bizSettings) { bizSettings = snap.bizSettings; saveData('ew_biz_v2', bizSettings, true); }
+        if (Array.isArray(snap.usersList) && snap.usersList.length) {
+            var mergedMap = {};
+            (Array.isArray(usersList) ? usersList : []).forEach(function(u) {
+                if (u && u.username) mergedMap[String(u.username).toLowerCase()] = u;
+            });
+            snap.usersList.forEach(function(u) {
+                if (!u || !u.username) return;
+                var k = String(u.username).toLowerCase();
+                var prev = mergedMap[k];
+                if (!prev) {
+                    mergedMap[k] = u;
+                } else {
+                    var prevTs = Number(prev.updatedAtMs || 0);
+                    var remTs = Number(u.updatedAtMs || 0);
+                    if (remTs > prevTs) mergedMap[k] = u;
+                }
+            });
+            usersList = filterDeletedRecords(Object.keys(mergedMap).map(function(k) { return mergedMap[k]; }), 'users');
+            usersList.forEach(function(u) {
+                if (u && (u.username === 'admin' || u.role === 'Administrador') && Array.isArray(u.permissions) && u.permissions.indexOf('nomina') === -1) {
+                    u.permissions.push('nomina');
+                }
+            });
+            saveData('ew_users_v4', usersList, true);
+        }
+        if (Array.isArray(snap.categories) && snap.categories.length) { categories = snap.categories; saveData('ew_cats_v1', categories, true); }
+        if (Array.isArray(snap.suppliersList)) { suppliersList = snap.suppliersList; saveData('ew_suppliers_v1', suppliersList, true); }
+        if (Array.isArray(snap.products) && snap.products.length) { products = snap.products; saveData('ew_products_v4', products, true); }
+        if (Array.isArray(snap.salesHistory)) {
+            salesHistory = mergeUniqueRecordsById(salesHistory, snap.salesHistory);
+            saveData('ew_sales_v1', salesHistory, true);
+        }
+        if (Array.isArray(snap.invLogs)) {
+            invLogs = mergeUniqueRecordsById(invLogs, snap.invLogs);
+            saveData('ew_invlogs_v1', invLogs, true);
+        }
+        if (Array.isArray(snap.holdOrders)) {
+            holdOrders = mergeUniqueRecordsById(holdOrders, snap.holdOrders);
+            saveData('ew_holds_v1', holdOrders, true);
+        }
+        if (Array.isArray(snap.staffList)) {
+            staffList = filterDeletedRecords(mergeUniqueRecordsById(staffList, snap.staffList), 'staff');
+            saveData('ew_staff_v1', staffList, true);
+        }
+        if (Array.isArray(snap.payrollHistory)) {
+            payrollHistory = mergeUniqueRecordsById(payrollHistory, snap.payrollHistory);
+            saveData('ew_payroll_history_v1', payrollHistory, true);
+        }
+        if (Array.isArray(snap.salaryAdvances)) {
+            salaryAdvances = mergeUniqueRecordsById(salaryAdvances, snap.salaryAdvances);
+            saveData('ew_advances_v1', salaryAdvances, true);
+        }
+        if (Array.isArray(snap.productPurchases)) {
+            productPurchases = mergeUniqueRecordsById(productPurchases, snap.productPurchases);
+            saveData('ew_purchases_v1', productPurchases, true);
+        }
+        if (Array.isArray(snap.cashEvents)) {
+            cashEvents = mergeUniqueRecordsById(cashEvents, snap.cashEvents);
+            saveData('ew_events_v1', cashEvents, true);
+        }
+        if (Array.isArray(snap.conducesHistory)) {
+            conducesHistory = mergeUniqueRecordsById(conducesHistory, snap.conducesHistory);
+            saveData('ew_conduces_v1', conducesHistory, true);
+        }
+        if (Array.isArray(snap.drawerOpenLogs)) {
+            drawerOpenLogs = mergeUniqueRecordsById(drawerOpenLogs, snap.drawerOpenLogs);
+            saveData('ew_drawer_logs_v1', drawerOpenLogs, true);
+        }
+        if (Array.isArray(snap.zClosuresHistory)) {
+            zClosuresHistory = mergeUniqueRecordsById(zClosuresHistory, snap.zClosuresHistory);
+            saveData('ew_z_closures_v1', zClosuresHistory, true);
+        }
+        if (snap.activeUserSessions && typeof snap.activeUserSessions === 'object') {
+            activeUserSessions = Object.assign({}, snap.activeUserSessions, activeUserSessions);
+            saveData('ew_active_sessions_v1', activeUserSessions, true);
+        }
+        if (snap.shiftsState) { shiftsState = snap.shiftsState; saveData('ew_shifts', shiftsState, true); }
+        if (snap.userShiftsState && typeof snap.userShiftsState === 'object') {
+            userShiftsState = smartMergeUserShifts(userShiftsState, snap.userShiftsState);
+            saveData('ew_user_shifts_v1', userShiftsState, true);
+        }
+        if (snap.ordSeq) { ordSeq = Math.max(Number(ordSeq || 1), Number(snap.ordSeq)); saveData('ew_order_counter', ordSeq, true); }
+        if (snap.advSeq) { advSeq = Math.max(Number(advSeq || 1), Number(snap.advSeq)); saveData('ew_adv_counter', advSeq, true); }
+        if (snap.cndSeq) { cndSeq = Math.max(Number(cndSeq || 1), Number(snap.cndSeq)); saveData('ew_cnd_counter', cndSeq, true); }
+
+        updateTopbarUI();
+        if (!currentUser) {
+            var _prevLoginInp = document.getElementById('login-user-input');
+            var _prevLoginSel = document.getElementById('login-user-select');
+            var _prevVal = (_prevLoginInp && _prevLoginInp.value) ? _prevLoginInp.value : (_prevLoginSel ? _prevLoginSel.value : '');
+            renderLoginUsers();
+            if (_prevVal && _prevLoginSel) {
+                var _optExists = Array.prototype.some.call(_prevLoginSel.options, function(o) { return o.value === _prevVal; });
+                if (_optExists) {
+                    _prevLoginSel.value = _prevVal;
+                    if (_prevLoginInp) _prevLoginInp.value = _prevVal;
+                }
+            }
+        } else {
+            renderLoginUsers();
+        }
+        if (currentUser) {
+            renderCatalog();
+            renderCart(false);
+            var activeViewEl = document.querySelector('.view-section.active');
+            if (activeViewEl) {
+                if (activeViewEl.id === 'view-historial') renderHistoryTable();
+                if (activeViewEl.id === 'view-caja') renderCajaZ();
+                if (activeViewEl.id === 'view-reportes') renderReportsView();
+                if (activeViewEl.id === 'view-inventario') renderInventory();
+                if (activeViewEl.id === 'view-nomina') { renderNominaView(); renderNominaHistoryTable(); }
+                if (activeViewEl.id === 'view-config') renderConfigView();
             }
         }
     }
