@@ -1721,10 +1721,17 @@
                 color: transparent !important;
             }
             body.print-only-z .ticket-section-products,
+            body.print-only-z .ticket-section-events,
             body.print-only-z .ticket-cut-divider {
                 display: none !important;
             }
+            body.print-only-ev .ticket-section-z,
+            body.print-only-ev .ticket-section-products,
+            body.print-only-ev .ticket-cut-divider {
+                display: none !important;
+            }
             body.print-only-prods .ticket-section-z,
+            body.print-only-prods .ticket-section-events,
             body.print-only-prods .ticket-cut-divider {
                 display: none !important;
             }
@@ -3515,8 +3522,9 @@
         <div class="modal-foot" style="flex-wrap:wrap;justify-content:space-between;">
             <button type="button" class="tab-btn" data-action="close-modal" data-modal="modal-receipt">Cerrar</button>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                <button type="button" id="btn-print-only-z" class="tab-btn" style="display:none;background:#18181b;color:#fde047;" data-action="print-only-z">🖨️ Solo Cierre Z</button>
-                <button type="button" id="btn-print-only-prods" class="tab-btn" style="display:none;background:#eff6ff;color:#1e40af;border-color:#93c5fd;" data-action="print-only-prods">🖨️ Solo Productos</button>
+                <button type="button" id="btn-print-only-z" class="tab-btn" style="display:none;background:#18181b;color:#fde047;" data-action="print-only-z">1. Cierre Z</button>
+                <button type="button" id="btn-print-only-ev" class="tab-btn" style="display:none;background:#f3e8ff;color:#6b21a8;border-color:#d8b4fe;" data-action="print-only-ev">2. Eventualidades</button>
+                <button type="button" id="btn-print-only-prods" class="tab-btn" style="display:none;background:#eff6ff;color:#1e40af;border-color:#93c5fd;" data-action="print-only-prods">3. Productos</button>
                 <button type="button" class="btn-primary-green" data-action="print-80mm">🖨️ IMPRIMIR TODO (80MM)</button>
             </div>
         </div>
@@ -5946,11 +5954,13 @@
             date: new Date().toLocaleDateString('es-DO'),
             time: new Date().toLocaleTimeString('es-DO', { hour: '2-digit', minute: '2-digit' })
         });
+        var evObj = cashEvents[cashEvents.length - 1];
         saveData('ew_events_v1', cashEvents);
         document.getElementById('inp-ev-desc').value = '';
         document.getElementById('inp-ev-amount').value = '';
         closeMod('modal-eventos');
         renderCajaZ();
+        openReceiptViewer('Recibo de Eventualidad 80mm', '#6b21a8', renderEvent80HTML(evObj));
         toast('✓ Eventualidad registrada');
     }
 
@@ -7072,6 +7082,26 @@
             '</div>';
     }
 
+    function renderEvent80HTML(ev) {
+        var logo = '<img src="' + THERMAL_LOGO_URI + '" class="tk-logo" alt="EL WEY PICA POLLO">';
+        var sign = ev.type === 'EGRESO' ? '-' : '+';
+        return '<div class="tk-c">' +
+                logo +
+                '<div style="font-size:15px;font-weight:900;">' + escHtml(bizSettings.bizName) + '</div>' +
+                '<div style="margin-top:4px;border:1.5px solid #000;padding:4px;font-weight:900;">RECIBO DE EVENTUALIDAD DE CAJA</div>' +
+            '</div>' +
+            '<div class="tk-dash"></div>' +
+            '<div class="tk-row"><span><b>Tipo:</b> ' + escHtml(ev.type) + '</span><span>' + escHtml(ev.date) + '</span></div>' +
+            '<div><b>Hora:</b> ' + escHtml(ev.time) + '</div>' +
+            '<div><b>Almacén:</b> ' + escHtml(getWhName(ev.wh)) + ' • <b>Turno:</b> ' + escHtml(ev.shift || 1) + '</div>' +
+            '<div><b>Cajero:</b> ' + escHtml(ev.cashier || '') + '</div>' +
+            '<div class="tk-dash"></div>' +
+            '<div><b>Detalle / Motivo:</b> ' + escHtml(ev.desc) + '</div>' +
+            '<div class="tk-row" style="font-size:14px;font-weight:900;margin-top:6px;"><span>MONTO:</span><span>' + sign + fmtMoney(ev.amount) + '</span></div>' +
+            '<div class="tk-dash"></div>' +
+            '<div class="tk-c" style="font-size:10.5px;font-weight:bold;">Comprobante de Caja • ' + escHtml(bizSettings.bizName) + '</div>';
+    }
+
     function renderAdvance80HTML(adv) {
         var logo = '<img src="' + THERMAL_LOGO_URI + '" class="tk-logo" alt="EL WEY PICA POLLO">';
         return '<div class="tk-c">' +
@@ -7157,10 +7187,36 @@
             (closeNote ? ('<div style="margin-top:4px;"><b>Nota:</b> ' + escHtml(closeNote) + '</div>') : '');
     }
 
+    function renderZEvents80HTML() {
+        var logo = '<img src="' + THERMAL_LOGO_URI + '" class="tk-logo" alt="EL WEY PICA POLLO">';
+        var f = getCajaFilterValues();
+        var whEvs = getActiveShiftOps(cashEvents);
+        var rows = !whEvs.length
+            ? '<div class="tk-c" style="padding:8px 0;">Sin eventualidades en el turno</div>'
+            : whEvs.map(function(e) {
+                var sign = e.type === 'EGRESO' ? '-' : '+';
+                return '<div style="margin-bottom:4px;border-bottom:1px dotted #94a3b8;padding-bottom:3px;">' +
+                    '<div class="tk-row"><span><b>' + escHtml(e.type) + '</b> (' + escHtml(e.time || '') + ')</span><span><b>' + sign + fmtMoney(e.amount) + '</b></span></div>' +
+                    '<div style="font-size:11px;">' + escHtml(e.desc) + '</div>' +
+                '</div>';
+            }).join('');
+        return '<div class="ticket-section-events">' +
+            '<div class="tk-c">' +
+                logo +
+                '<div style="font-size:14px;font-weight:900;">' + escHtml(bizSettings.bizName) + '</div>' +
+                '<div style="margin-top:3px;border:1.5px solid #000;padding:3px;font-weight:900;">EVENTUALIDADES DEL CIERRE</div>' +
+            '</div>' +
+            '<div class="tk-dash"></div>' +
+            '<div><b>Almacén:</b> ' + escHtml(getWhName(f.wh)) + ' • <b>Turno:</b> ' + escHtml(f.shift) + '</div>' +
+            '<div class="tk-dash"></div>' +
+            rows +
+        '</div>';
+    }
+
     function renderZProductsSold80HTML() {
         var logo = '<img src="' + THERMAL_LOGO_URI + '" class="tk-logo" alt="EL WEY PICA POLLO">';
         var f = getCajaFilterValues();
-        var shiftLabel = f.shift === 2 ? 'Turno 2 (Tarde)' : 'Turno 1 (Mañana)';
+        var shiftLabel = f.shift === 2 ? 'T2' : 'T1';
         var whSales = getActiveShiftSales();
 
         var prodMap = {};
@@ -7174,12 +7230,7 @@
                 var qty = Number(it.qty || 0);
                 var imp = Math.round(Number(it.price || 0) * qty * 100) / 100;
                 if (!prodMap[key]) {
-                    prodMap[key] = {
-                        name: it.name,
-                        unit: it.unit || 'Ud.',
-                        qty: 0,
-                        importe: 0
-                    };
+                    prodMap[key] = { name: it.name, unit: it.unit || 'Ud.', qty: 0, importe: 0 };
                 }
                 prodMap[key].qty = Math.round((prodMap[key].qty + qty) * 100) / 100;
                 prodMap[key].importe = Math.round((prodMap[key].importe + imp) * 100) / 100;
@@ -7193,44 +7244,31 @@
 
         var totalConVerifon = Math.round((grandImporte + totalVerifon) * 100) / 100;
 
-        var rowsHtml = '';
-        if (!prodList.length) {
-            rowsHtml = '<div class="tk-c" style="padding:10px 0;">Sin productos vendidos en este turno</div>';
-        } else {
-            rowsHtml = prodList.map(function(p) {
-                return '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:4px;margin-bottom:5px;border-bottom:1px dotted #cbd5e1;padding-bottom:3px;">' +
-                    '<span style="flex:1;font-weight:bold;word-break:break-word;">' + escHtml(p.name) + '</span>' +
-                    '<span style="width:52px;text-align:center;font-weight:bold;">' + fmtQty(p.qty) + '</span>' +
-                    '<span style="width:76px;text-align:right;font-weight:900;">' + fmtMoney(p.importe).replace('RD$ ', '') + '</span>' +
+        var rowsHtml = !prodList.length
+            ? '<div class="tk-c" style="padding:6px 0;">Sin productos</div>'
+            : prodList.map(function(p) {
+                return '<div style="display:flex;align-items:baseline;gap:4px;font-size:10.5px;line-height:1.15;padding:2px 0;border-bottom:1px dotted #cbd5e1;">' +
+                    '<span style="width:38px;font-weight:900;flex-shrink:0;">' + fmtQty(p.qty) + '</span>' +
+                    '<span style="flex:1;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escHtml(p.name) + '</span>' +
+                    '<span style="width:70px;text-align:right;font-weight:900;flex-shrink:0;">' + fmtMoney(p.importe).replace('RD$ ', '') + '</span>' +
                 '</div>';
             }).join('');
-        }
 
-        return '<div class="tk-c">' +
+        return '<div class="ticket-section-products">' +
+            '<div class="tk-c">' +
                 logo +
-                '<div style="font-size:15px;font-weight:900;">' + escHtml(bizSettings.bizName) + '</div>' +
-                '<div style="margin-top:4px;border:1.5px solid #000;padding:4px;font-weight:900;">DETALLE DE PRODUCTOS VENDIDOS</div>' +
+                '<div style="font-size:13px;font-weight:900;">' + escHtml(bizSettings.bizName) + '</div>' +
+                '<div style="margin-top:2px;border:1.5px solid #000;padding:2px;font-weight:900;font-size:11px;">DETALLE DE PRODUCTOS</div>' +
             '</div>' +
-            '<div class="tk-dash"></div>' +
-            '<div><b>Almacén:</b> ' + escHtml(getWhName(activeWh)) + '</div>' +
-            '<div><b>Turno:</b> ' + escHtml(shiftLabel) + '</div>' +
-            '<div><b>Fecha:</b> ' + new Date().toLocaleString('es-DO') + '</div>' +
-            '<div><b>Cajero:</b> ' + escHtml(getActiveCashier().name) + '</div>' +
-            '<div class="tk-dash"></div>' +
-            '<div style="display:flex;justify-content:space-between;font-weight:900;font-size:11px;border-bottom:1.5px solid #000;padding-bottom:3px;margin-bottom:5px;">' +
+            '<div style="font-size:10.5px;margin:4px 0;"><b>' + escHtml(getWhShort(activeWh)) + '</b> • ' + shiftLabel + ' • ' + escHtml(getActiveCashier().name) + '</div>' +
+            '<div style="display:flex;font-weight:900;font-size:10.5px;border-bottom:1.5px solid #000;padding-bottom:2px;margin-bottom:2px;">' +
+                '<span style="width:38px;">CANT.</span>' +
                 '<span style="flex:1;">NOMBRE</span>' +
-                '<span style="width:52px;text-align:center;">CANT.</span>' +
-                '<span style="width:76px;text-align:right;">IMPORTE</span>' +
+                '<span style="width:70px;text-align:right;">IMPORTE</span>' +
             '</div>' +
             rowsHtml +
-            '<div class="tk-dash"></div>' +
-            (totalVerifon > 0 ? (
-                '<div class="tk-row"><span>Subtotal Productos:</span><span>' + fmtMoney(grandImporte) + '</span></div>' +
-                '<div class="tk-row"><span>Impuesto Verifon (10%):</span><span>' + fmtMoney(totalVerifon) + '</span></div>'
-            ) : '') +
-            '<div class="tk-row" style="font-size:13.5px;font-weight:900;margin-top:3px;"><span>TOTAL DE VENTAS:</span><span>' + fmtMoney(totalConVerifon) + '</span></div>' +
-            '<div class="tk-dash"></div>' +
-            '<div class="tk-c" style="font-size:10.5px;font-weight:bold;">Resumen de Artículos del Turno</div>';
+            '<div class="tk-row" style="font-size:12px;font-weight:900;margin-top:4px;"><span>TOTAL:</span><span>' + fmtMoney(totalConVerifon) + '</span></div>' +
+        '</div>';
     }
 
     /* =========================================================================
@@ -7494,22 +7532,31 @@
         }
         if (snap.bizSettings) { bizSettings = snap.bizSettings; saveData('ew_biz_v2', bizSettings, true); }
         if (Array.isArray(snap.usersList) && snap.usersList.length) {
+            var localUsersTs = Number(localStorage.getItem('ew_users_v4_updated_at_ms') || 0);
+            var remoteUsersTs = Number(snap.usersListUpdatedAtMs || 0);
             var mergedMap = {};
-            (Array.isArray(usersList) ? usersList : []).forEach(function(u) {
-                if (u && u.username) mergedMap[String(u.username).toLowerCase()] = u;
-            });
-            snap.usersList.forEach(function(u) {
-                if (!u || !u.username) return;
-                var k = String(u.username).toLowerCase();
-                var prev = mergedMap[k];
-                if (!prev) {
-                    mergedMap[k] = u;
-                } else {
-                    var prevTs = Number(prev.updatedAtMs || 0);
-                    var remTs = Number(u.updatedAtMs || 0);
-                    if (remTs > prevTs) mergedMap[k] = u;
-                }
-            });
+            if (snap.usersListAuthoritative === true && remoteUsersTs >= localUsersTs) {
+                snap.usersList.forEach(function(u) {
+                    if (u && u.username) mergedMap[String(u.username).toLowerCase()] = u;
+                });
+                try { localStorage.setItem('ew_users_v4_updated_at_ms', String(remoteUsersTs)); } catch (eU) {}
+            } else {
+                (Array.isArray(usersList) ? usersList : []).forEach(function(u) {
+                    if (u && u.username) mergedMap[String(u.username).toLowerCase()] = u;
+                });
+                snap.usersList.forEach(function(u) {
+                    if (!u || !u.username) return;
+                    var k = String(u.username).toLowerCase();
+                    var prev = mergedMap[k];
+                    if (!prev) {
+                        mergedMap[k] = u;
+                    } else {
+                        var prevTs = Number(prev.updatedAtMs || 0);
+                        var remTs = Number(u.updatedAtMs || 0);
+                        if (remTs > prevTs) mergedMap[k] = u;
+                    }
+                });
+            }
             usersList = filterDeletedRecords(Object.keys(mergedMap).map(function(k) { return mergedMap[k]; }), 'users');
             usersList.forEach(function(u) {
                 if (u && (u.username === 'admin' || u.role === 'Administrador') && Array.isArray(u.permissions) && u.permissions.indexOf('nomina') === -1) {
@@ -7619,22 +7666,31 @@
         }
         if (snap.bizSettings) { bizSettings = snap.bizSettings; saveData('ew_biz_v2', bizSettings, true); }
         if (Array.isArray(snap.usersList) && snap.usersList.length) {
+            var localUsersTs = Number(localStorage.getItem('ew_users_v4_updated_at_ms') || 0);
+            var remoteUsersTs = Number(snap.usersListUpdatedAtMs || 0);
             var mergedMap = {};
-            (Array.isArray(usersList) ? usersList : []).forEach(function(u) {
-                if (u && u.username) mergedMap[String(u.username).toLowerCase()] = u;
-            });
-            snap.usersList.forEach(function(u) {
-                if (!u || !u.username) return;
-                var k = String(u.username).toLowerCase();
-                var prev = mergedMap[k];
-                if (!prev) {
-                    mergedMap[k] = u;
-                } else {
-                    var prevTs = Number(prev.updatedAtMs || 0);
-                    var remTs = Number(u.updatedAtMs || 0);
-                    if (remTs > prevTs) mergedMap[k] = u;
-                }
-            });
+            if (snap.usersListAuthoritative === true && remoteUsersTs >= localUsersTs) {
+                snap.usersList.forEach(function(u) {
+                    if (u && u.username) mergedMap[String(u.username).toLowerCase()] = u;
+                });
+                try { localStorage.setItem('ew_users_v4_updated_at_ms', String(remoteUsersTs)); } catch (eU) {}
+            } else {
+                (Array.isArray(usersList) ? usersList : []).forEach(function(u) {
+                    if (u && u.username) mergedMap[String(u.username).toLowerCase()] = u;
+                });
+                snap.usersList.forEach(function(u) {
+                    if (!u || !u.username) return;
+                    var k = String(u.username).toLowerCase();
+                    var prev = mergedMap[k];
+                    if (!prev) {
+                        mergedMap[k] = u;
+                    } else {
+                        var prevTs = Number(prev.updatedAtMs || 0);
+                        var remTs = Number(u.updatedAtMs || 0);
+                        if (remTs > prevTs) mergedMap[k] = u;
+                    }
+                });
+            }
             usersList = filterDeletedRecords(Object.keys(mergedMap).map(function(k) { return mergedMap[k]; }), 'users');
             usersList.forEach(function(u) {
                 if (u && (u.username === 'admin' || u.role === 'Administrador') && Array.isArray(u.permissions) && u.permissions.indexOf('nomina') === -1) {
@@ -8614,12 +8670,17 @@
                 document.body.classList.remove('print-only-z', 'print-only-prods');
                 window.print();
             } else if (act === 'print-only-z') {
-                document.body.classList.remove('print-only-prods');
+                document.body.classList.remove('print-only-prods', 'print-only-ev');
                 document.body.classList.add('print-only-z');
                 window.print();
                 setTimeout(function() { document.body.classList.remove('print-only-z'); }, 500);
+            } else if (act === 'print-only-ev') {
+                document.body.classList.remove('print-only-z', 'print-only-prods');
+                document.body.classList.add('print-only-ev');
+                window.print();
+                setTimeout(function() { document.body.classList.remove('print-only-ev'); }, 500);
             } else if (act === 'print-only-prods') {
-                document.body.classList.remove('print-only-z');
+                document.body.classList.remove('print-only-z', 'print-only-ev');
                 document.body.classList.add('print-only-prods');
                 window.print();
                 setTimeout(function() { document.body.classList.remove('print-only-prods'); }, 500);
@@ -9316,6 +9377,7 @@
         }
         var nowTs = Date.now();
         clean.forEach(function(u) { u.updatedAtMs = nowTs; });
+        var prevUsers = readLS('ew_users_v4', []);
         var del = readLS('ew_deleted_ids_v1', { staff: {}, users: {} });
         if (!del.users) del.users = {};
         var activeSet = {};
@@ -9324,6 +9386,14 @@
             activeSet[k] = true;
             delete del.users[k];
             if (u.id != null) delete del.users[String(u.id).toLowerCase()];
+        });
+        prevUsers.forEach(function(u) {
+            if (!u || !u.username) return;
+            var k = String(u.username).toLowerCase();
+            if (k !== 'admin' && !activeSet[k]) {
+                del.users[k] = nowTs;
+                if (u.id != null) del.users[String(u.id).toLowerCase()] = nowTs;
+            }
         });
         writeLS('ew_deleted_ids_v1', del);
         writeLS('ew_users_v4', clean);
@@ -9410,6 +9480,31 @@
     } else {
         ensureLoginReady();
     }
+})();
+</script>
+
+<script>
+(function() {
+    window.__openTripleZReceipts = function(zHtml, evHtml, prodsHtml) {
+        var area = document.getElementById('print-area-80');
+        if (!area) return;
+        area.innerHTML =
+            '<div class="ticket-section-z">' + zHtml + '</div>' +
+            '<div class="ticket-cut-divider">--- CORTE 1: EVENTUALIDADES ---</div>' +
+            '<div class="ticket-section-events">' + evHtml + '</div>' +
+            '<div class="ticket-cut-divider">--- CORTE 2: DETALLE DE PRODUCTOS ---</div>' +
+            '<div class="ticket-section-products">' + prodsHtml + '</div>';
+        var bZ = document.getElementById('btn-print-only-z');
+        var bE = document.getElementById('btn-print-only-ev');
+        var bP = document.getElementById('btn-print-only-prods');
+        if (bZ) bZ.style.display = 'inline-flex';
+        if (bE) bE.style.display = 'inline-flex';
+        if (bP) bP.style.display = 'inline-flex';
+        var titleEl = document.getElementById('rcp-modal-title');
+        if (titleEl) titleEl.textContent = '🔒 Cierre Z (3 Recibos Independientes)';
+        var modal = document.getElementById('modal-receipt');
+        if (modal) modal.classList.add('open');
+    };
 })();
 </script>
 </body>
