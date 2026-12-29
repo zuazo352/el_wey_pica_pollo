@@ -6956,113 +6956,7 @@
         doc.write('<html><body style="font-family:Courier New;font-size:10px;">' +
                   '<div style="text-align:center;">--- APERTURA MANUAL DE CAJA ---</div>' +
                   '<div style="display:none;">' + comandoApertura + '</div>' +
-<script>
-(function() {
-    function isAdminSession() {
-        var raw = localStorage.getItem('ew_last_logged_user') || '';
-        if (raw.toLowerCase() === 'admin') return true;
-        var badge = document.getElementById('badge-user-role');
-        var txt = (badge && badge.textContent) ? badge.textContent : '';
-        return txt.indexOf('(Administrador)') !== -1;
-    }
-
-    function readLS(key, defVal) {
-        try { return JSON.parse(localStorage.getItem(key) || JSON.stringify(defVal)); } catch (e) { return defVal; }
-    }
-
-    function writeLS(key, val) {
-        try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
-    }
-
-    function recordTombstone(bucket, val) {
-        if (!val) return;
-        var lval = String(val).toLowerCase();
-        if (bucket === 'users' && lval === 'admin') return;
-        var del = readLS('ew_deleted_ids_v1', { staff: {}, users: {} });
-        if (!del[bucket]) del[bucket] = {};
-        del[bucket][lval] = Date.now();
-        writeLS('ew_deleted_ids_v1', del);
-    }
-
-    function pushNow() {
-        if (navigator.onLine && typeof window.__pushFirebaseSnapshot === 'function') {
-            window.__pushFirebaseSnapshot(true);
-        }
-    }
-
-    function ensureLoginReady() {
-        var sel = document.getElementById('login-user-select');
-        if (sel && sel.options.length === 0) {
-            sel.innerHTML = '<option value="admin">Administrador General (@admin • Administrador • Precio 1 (Matriz))</option>';
-        }
-        var uInp = document.getElementById('login-user-input');
-        if (uInp) { uInp.readOnly = false; uInp.disabled = false; }
-        var pInp = document.getElementById('login-pass-input');
-        if (pInp) { pInp.disabled = false; }
-    }
-
-    document.addEventListener('click', function(e) {
-        var btn = e.target.closest('[data-action]');
-        if (!btn) return;
-        var act = btn.getAttribute('data-action');
-        var id = btn.getAttribute('data-id');
-
-        if (act === 'nom-del-emp' || act === 'nom-edit-emp' || act === 'nom-pay-emp' || act === 'nom-pay-payroll' || act === 'nom-save-emp') {
-            if (!isAdminSession()) {
-                e.stopImmediatePropagation();
-                e.preventDefault();
-                alert('Solo el usuario Administrador puede crear, editar, eliminar o pagar nómina.');
-                return;
-            }
-            if (act === 'nom-del-emp' && id) {
-                var staff = readLS('ew_staff_v1', []);
-                staff = staff.filter(function(x) { return String(x.id) !== String(id); });
-                recordTombstone('staff', id);
-                writeLS('ew_staff_v1', staff);
-                pushNow();
-            }
-        }
-
-        if (act === 'del-user' || act === 'edit-user' || act === 'cycle-user-price' || act === 'add-user') {
-            if (!isAdminSession()) {
-                e.stopImmediatePropagation();
-                e.preventDefault();
-                alert('Solo el usuario Administrador puede gestionar usuarios y permisos.');
-                return;
-            }
-            if (act === 'del-user' && id) {
-                var users = readLS('ew_users_v4', []);
-                var target = users.find(function(x) { return String(x.id) === String(id); });
-                if (target && String(target.username || '').toLowerCase() === 'admin') {
-                    e.stopImmediatePropagation();
-                    e.preventDefault();
-                    return;
-                }
-                recordTombstone('users', id);
-                if (target && target.username) recordTombstone('users', target.username);
-                users = users.filter(function(x) { return String(x.id) !== String(id); });
-                writeLS('ew_users_v4', users);
-                pushNow();
-            }
-        }
-    }, true);
-
-    setInterval(function() {
-        ensureLoginReady();
-        var isAdmin = isAdminSession();
-        document.querySelectorAll('[data-action="nom-del-emp"], [data-action="nom-edit-emp"], [data-action="nom-pay-emp"], [data-action="nom-pay-payroll"], [data-action="nom-save-emp"]').forEach(function(el) {
-            el.style.display = isAdmin ? '' : 'none';
-        });
-    }, 1000);
-
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', ensureLoginReady);
-    } else {
-        ensureLoginReady();
-    }
-})();
-</script>
-</body></html>');
+                  '</body></html>');
         doc.close();
         setTimeout(function() {
             try {
@@ -9364,6 +9258,113 @@
             saveData('ew_active_sessions_v1', activeUserSessions, true);
         } catch (e) {}
     });
+})();
+</script>
+
+<script>
+(function() {
+    function isAdminSession() {
+        var raw = localStorage.getItem('ew_last_logged_user') || '';
+        if (raw.toLowerCase() === 'admin') return true;
+        var badge = document.getElementById('badge-user-role');
+        var txt = (badge && badge.textContent) ? badge.textContent : '';
+        return txt.indexOf('(Administrador)') !== -1;
+    }
+
+    function readLS(key, defVal) {
+        try { return JSON.parse(localStorage.getItem(key) || JSON.stringify(defVal)); } catch (e) { return defVal; }
+    }
+
+    function writeLS(key, val) {
+        try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
+    }
+
+    function recordTombstone(bucket, val) {
+        if (!val) return;
+        var lval = String(val).toLowerCase();
+        if (bucket === 'users' && lval === 'admin') return;
+        var del = readLS('ew_deleted_ids_v1', { staff: {}, users: {} });
+        if (!del[bucket]) del[bucket] = {};
+        del[bucket][lval] = Date.now();
+        writeLS('ew_deleted_ids_v1', del);
+    }
+
+    function pushNow() {
+        if (navigator.onLine && typeof window.__pushFirebaseSnapshot === 'function') {
+            window.__pushFirebaseSnapshot(true);
+        }
+    }
+
+    function ensureLoginReady() {
+        var sel = document.getElementById('login-user-select');
+        if (sel && sel.options.length === 0) {
+            sel.innerHTML = '<option value="admin">Administrador General (@admin • Administrador • Precio 1 (Matriz))</option>';
+        }
+        var uInp = document.getElementById('login-user-input');
+        if (uInp) { uInp.readOnly = false; uInp.disabled = false; }
+        var pInp = document.getElementById('login-pass-input');
+        if (pInp) { pInp.disabled = false; }
+    }
+
+    document.addEventListener('click', function(e) {
+        var btn = e.target.closest('[data-action]');
+        if (!btn) return;
+        var act = btn.getAttribute('data-action');
+        var id = btn.getAttribute('data-id');
+
+        if (act === 'nom-del-emp' || act === 'nom-edit-emp' || act === 'nom-pay-emp' || act === 'nom-pay-payroll' || act === 'nom-save-emp') {
+            if (!isAdminSession()) {
+                e.stopImmediatePropagation();
+                e.preventDefault();
+                alert('Solo el usuario Administrador puede crear, editar, eliminar o pagar nómina.');
+                return;
+            }
+            if (act === 'nom-del-emp' && id) {
+                var staff = readLS('ew_staff_v1', []);
+                staff = staff.filter(function(x) { return String(x.id) !== String(id); });
+                recordTombstone('staff', id);
+                writeLS('ew_staff_v1', staff);
+                pushNow();
+            }
+        }
+
+        if (act === 'del-user' || act === 'edit-user' || act === 'cycle-user-price' || act === 'add-user') {
+            if (!isAdminSession()) {
+                e.stopImmediatePropagation();
+                e.preventDefault();
+                alert('Solo el usuario Administrador puede gestionar usuarios y permisos.');
+                return;
+            }
+            if (act === 'del-user' && id) {
+                var users = readLS('ew_users_v4', []);
+                var target = users.find(function(x) { return String(x.id) === String(id); });
+                if (target && String(target.username || '').toLowerCase() === 'admin') {
+                    e.stopImmediatePropagation();
+                    e.preventDefault();
+                    return;
+                }
+                recordTombstone('users', id);
+                if (target && target.username) recordTombstone('users', target.username);
+                users = users.filter(function(x) { return String(x.id) !== String(id); });
+                writeLS('ew_users_v4', users);
+                pushNow();
+            }
+        }
+    }, true);
+
+    setInterval(function() {
+        ensureLoginReady();
+        var isAdmin = isAdminSession();
+        document.querySelectorAll('[data-action="nom-del-emp"], [data-action="nom-edit-emp"], [data-action="nom-pay-emp"], [data-action="nom-pay-payroll"], [data-action="nom-save-emp"]').forEach(function(el) {
+            el.style.display = isAdmin ? '' : 'none';
+        });
+    }, 1000);
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', ensureLoginReady);
+    } else {
+        ensureLoginReady();
+    }
 })();
 </script>
 </body>
