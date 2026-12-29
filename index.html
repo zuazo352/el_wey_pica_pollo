@@ -4285,6 +4285,13 @@
     function renderLoginUsers() {
         var sel = document.getElementById('login-user-select');
         if (!sel) return;
+        if (!Array.isArray(usersList) || !usersList.length) {
+            usersList = [
+                { id: 1, name: 'Administrador General', username: 'admin', pass: '1234', role: 'Administrador', whAccess: 'both', priceTier: 1, permissions: ['ventas', 'inventario', 'productos', 'historial', 'caja', 'reportes', 'conduce', 'nomina', 'config'] },
+                { id: 2, name: 'Cajero Turno Día', username: 'cajero1', pass: '0000', role: 'Cajero', whAccess: '1', priceTier: 1, permissions: ['ventas', 'inventario', 'historial', 'caja', 'conduce'] },
+                { id: 3, name: 'Cajero Sucursal', username: 'cajero2', pass: '1111', role: 'Cajero', whAccess: '2', priceTier: 2, permissions: ['ventas', 'historial', 'caja'] }
+            ];
+        }
         sel.innerHTML = usersList.map(function(u) {
             var pLbl = getPriceTierLabel(u.priceTier);
             return '<option value="' + escHtml(u.username) + '">' + escHtml(u.name) + ' (@' + escHtml(u.username) + ' • ' + escHtml(u.role) + ' • ' + pLbl + ')</option>';
@@ -6949,7 +6956,7 @@
         doc.write('<html><body style="font-family:Courier New;font-size:10px;">' +
                   '<div style="text-align:center;">--- APERTURA MANUAL DE CAJA ---</div>' +
                   '<div style="display:none;">' + comandoApertura + '</div>' +
-                  '<script>
+<script>
 (function() {
     function isAdminSession() {
         var raw = localStorage.getItem('ew_last_logged_user') || '';
@@ -6969,9 +6976,11 @@
 
     function recordTombstone(bucket, val) {
         if (!val) return;
+        var lval = String(val).toLowerCase();
+        if (bucket === 'users' && lval === 'admin') return;
         var del = readLS('ew_deleted_ids_v1', { staff: {}, users: {} });
         if (!del[bucket]) del[bucket] = {};
-        del[bucket][String(val).toLowerCase()] = Date.now();
+        del[bucket][lval] = Date.now();
         writeLS('ew_deleted_ids_v1', del);
     }
 
@@ -6979,6 +6988,17 @@
         if (navigator.onLine && typeof window.__pushFirebaseSnapshot === 'function') {
             window.__pushFirebaseSnapshot(true);
         }
+    }
+
+    function ensureLoginReady() {
+        var sel = document.getElementById('login-user-select');
+        if (sel && sel.options.length === 0) {
+            sel.innerHTML = '<option value="admin">Administrador General (@admin • Administrador • Precio 1 (Matriz))</option>';
+        }
+        var uInp = document.getElementById('login-user-input');
+        if (uInp) { uInp.readOnly = false; uInp.disabled = false; }
+        var pInp = document.getElementById('login-pass-input');
+        if (pInp) { pInp.disabled = false; }
     }
 
     document.addEventListener('click', function(e) {
@@ -7013,6 +7033,11 @@
             if (act === 'del-user' && id) {
                 var users = readLS('ew_users_v4', []);
                 var target = users.find(function(x) { return String(x.id) === String(id); });
+                if (target && String(target.username || '').toLowerCase() === 'admin') {
+                    e.stopImmediatePropagation();
+                    e.preventDefault();
+                    return;
+                }
                 recordTombstone('users', id);
                 if (target && target.username) recordTombstone('users', target.username);
                 users = users.filter(function(x) { return String(x.id) !== String(id); });
@@ -7023,11 +7048,18 @@
     }, true);
 
     setInterval(function() {
+        ensureLoginReady();
         var isAdmin = isAdminSession();
         document.querySelectorAll('[data-action="nom-del-emp"], [data-action="nom-edit-emp"], [data-action="nom-pay-emp"], [data-action="nom-pay-payroll"], [data-action="nom-save-emp"]').forEach(function(el) {
             el.style.display = isAdmin ? '' : 'none';
         });
     }, 1000);
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', ensureLoginReady);
+    } else {
+        ensureLoginReady();
+    }
 })();
 </script>
 </body></html>');
@@ -7472,6 +7504,7 @@
             if (!item) return false;
             var idKey = String(item.id || '').toLowerCase();
             var userKey = String(item.username || '').toLowerCase();
+            if (userKey === 'admin') return true;
             return !(del[idKey] || (userKey && del[userKey]));
         });
     }
